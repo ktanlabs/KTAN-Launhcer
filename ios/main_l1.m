@@ -90,7 +90,7 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
     }
     void *stackTop = (char *)NCLRBigStackBase + NCLRBigStackSize;
     stackTop = (void *)((uintptr_t)stackTop & ~((uintptr_t)15));
-    int result = 0;
+    long result = 0;
     void *savedSp = NULL;
     NCLRLaunchFn fn = horizon_ios_run;
     __asm__ volatile(
@@ -99,13 +99,13 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
         "mov x0, %[res]\n"
         "mov x1, %[gm]\n"
         "blr %[fn]\n"
-        "mov %[ret], w0\n"
+        "mov %[ret], x0\n"
         "mov sp, %[saved]\n"
         : [saved] "=&r"(savedSp), [ret] "=r"(result)
         : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game), [fn] "r"(fn)
         : "x0", "x1", "lr", "memory", "cc"
     );
-    return result;
+    return (int)result;
 }
 
 @interface UIViewController (NCLRPointerLock)
