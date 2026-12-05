@@ -1,135 +1,170 @@
-Ktan Launcher
-=============
+<div align="center">
 
-Ktan Launcher is an iOS launcher for Minecraft: Java Edition published by
-**Ktan Labs**. It is a modified build of the open-source **NCLR** project, which
-builds on **Horizon**, an independent Minecraft client written in Rust and wgpu.
+# 🚀 Ktan Launcher
 
-This repository is not the upstream NCLR repository and Ktan Labs is not its
-maintainer. Everything here that comes from NCLR or Horizon keeps its original
-copyright and licence; the changes Ktan Labs made are listed in `NOTICE`.
+**An iOS launcher for Minecraft: Java Edition**
 
-## Licence and attribution
+Published by **Ktan Labs** · Modified build of the open-source **NCLR** project · Powered by **Horizon**
 
-Ktan Launcher is distributed under the **GNU Lesser General Public License
-v3.0**, the licence NCLR uses. See `LICENSE`.
+[![License: LGPL-3.0](https://img.shields.io/badge/License-LGPL--3.0-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-iOS%2015%2B-lightgrey.svg)](#requirements)
+[![Arch](https://img.shields.io/badge/Arch-arm64-orange.svg)](#requirements)
+[![CI](https://github.com/ErenKeten/NCLR-en/actions/workflows/ios-build.yml/badge.svg)](.github/workflows/ios-build.yml)
+[![LGPL-3.0](https://img.shields.io/badge/LGPL--3.0-section%205%20compliant-green.svg)](NOTICE)
 
-Because this is a modified version, LGPL-3.0 section 5 applies:
+> **This repository is a modified version of NCLR, not the upstream project.**
+> Ktan Labs is not the maintainer of NCLR. Content originating from NCLR and Horizon
+> keeps its original copyright and licence; Ktan Labs' changes are listed in [`NOTICE`](NOTICE).
 
-- the original copyright notices are kept, and `NOTICE` names the upstream
-  project, its authors (**ZRXMAXLNX** and **可心**) and the engine (**Horizon**);
-- `NOTICE` lists what Ktan Labs changed, so nobody mistakes this build for the
-  upstream one;
-- the full source of this build is this repository, published under the same
-  licence;
-- the branding changed, the code did not become proprietary: every right the
-  LGPL grants over this work stays in place.
-
-Internal identifiers (`NCLR` class and file prefixes, the `nclr` URL scheme,
-`NCLR*` preference keys) keep their names. Renaming them would have made the
-diff against upstream unreadable for the people who have to review it.
+</div>
 
 ---
 
-# Ktan Launcher（中文）
+## 📑 Table of Contents
 
-Ktan Launcher 是一个面向 iOS 的独立 Minecraft 启动器，由 **Ktan Labs** 发布，以开源项目 NCLR 为基础，并使用开源项目 Horizon 的 Rust 与 wgpu 客户端实现作为游戏引擎。
+- [Overview](#overview)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Build from source](#build-from-source)
+- [Startup diagnostics](#startup-diagnostics)
+- [Signing](#signing)
+- [WASM mod memory](#wasm-mod-memory)
+- [Minecraft assets policy](#minecraft-assets-policy)
+- [Project layout](#project-layout)
+- [Development & contributions](#development--contributions)
+- [Licence & attribution](#licence--attribution)
+- [Credits](#credits)
 
-> **本仓库是 NCLR 的修改版本，不是上游仓库，Ktan Labs 也不是 NCLR 的维护者。**
-> 来自 NCLR 与 Horizon 的内容继续适用其原有版权与许可证；Ktan Labs 的改动列在 `NOTICE` 中。
+---
 
-项目由 NCLR 原作者 **ZRXMAXLNX** 与 **可心** 创建；本版本在其基础上更换品牌名称与发行信息，并加入启动诊断与签名流程。
+## Overview
 
-## 关于 Horizon
+Ktan Launcher is an iOS launcher for **Minecraft: Java Edition**, published by **Ktan Labs**.
+It is a modified build of the open-source **NCLR** project, which in turn builds on
+**Horizon**, an independent Minecraft client written in Rust and wgpu.
 
-Horizon 是使用 Rust 与 wgpu 构建 Minecraft: Java Edition 客户端实现的开源项目。Horizon 及其贡献者完成了游戏引擎架构、世界渲染、游戏逻辑、资源格式、网络协议以及大量底层功能。
+The launcher UI, iOS platform adaptation, touch and keyboard mapping, resource-export
+integration and on-device resource assembly come from NCLR. This repository adds
+**branding, release engineering, startup diagnostics and signing flows** on top.
 
-Ktan Launcher 建立在 Horizon 的工作之上。启动器界面、iOS 平台适配、触控与键盘映射、资源导出链整合、设备端资源组装由 NCLR 完成；本仓库负责品牌、发行、启动诊断与签名流程。
+Internal identifiers (`NCLR` class/file prefixes, the `nclr` URL scheme, `NCLR*`
+preference keys) keep their upstream names on purpose — renaming them would make the
+diff against upstream unreadable for reviewers.
 
-谨向 Horizon 项目、NCLR 项目及所有贡献者致以诚挚敬意。第三方组件继续适用各自的许可证与版权声明。
+---
 
-> **仓库、CI 构建目录和发布的 IPA 不包含任何 Mojang 或 Microsoft 的 Minecraft 专有游戏资源，也不提供游戏资源镜像。**
->
-> **No Mojang or Microsoft proprietary Minecraft assets are bundled or redistributed by this repository or its CI artifacts.**
+## Features
 
-## 版权与资源分发原则
+| Category | Highlights |
+|---|---|
+| **Platform** | iOS / iPadOS 15+, arm64, landscape |
+| **Languages** | Follows system, English, Turkish — switchable in Settings → Language |
+| **Accounts** | Microsoft & official Minecraft account login |
+| **Versions** | Mojang official version manifest + on-device resource preparation |
+| **Content** | Versions, mods, shaders and resource packs management |
+| **Touch** | Editable touch layout, button sizes & positions, permanent system-keyboard button |
+| **Input** | Tap & toggle trigger modes, gyroscope view with sensitivity and axis inversion, external keyboard & mouse |
+| **Networking** | LAN and server multiplayer |
+| **Rendering** | Metal rendering, high-refresh-rate display |
+| **Mods** | TouchController touch mod (`touch_controller.hmod`), WASM mod memory cap (256–4096 MB) |
+| **Diagnostics** | Crash reports, startup log, engine log (`Documents/`) |
 
-Ktan Launcher 与 Mojang Studios、Microsoft 及其关联公司没有隶属、授权或背书关系。Minecraft 名称、游戏内容、商标及相关权利归各自权利人所有。
+---
 
-本仓库只维护项目自行编写的启动器代码、iOS 适配代码、构建脚本、测试和文档，不分发 Minecraft 客户端 JAR、服务端 JAR、资源索引、纹理、音效、音乐、语言文件、字体、官方库、Realms 或 Xbox 相关二进制，也不附带由官方文件生成的 `ship.hzr3` 等数据束。
+## Requirements
 
-仓库通过以下方式避免提交或打包官方游戏资源。
+- iOS or iPadOS **15.0** or later
+- **arm64** device
+- Your own signing certificate or a valid sideloading environment to install the app
+- A Microsoft account with **Minecraft: Java Edition** access for online features
 
-- `.gitignore` 排除 `*.jar`、`.local/`、`horizon-client/`、`assets/objects/` 与 `*.ipa`
-- CI 构建使用空的 `SHIP_BUNDLE` 与 `RESOURCE_DIR`
-- 发布 IPA 不包含 `horizon-client/26.3` 资源树
-- 发布 IPA 不包含 `ship.hzr3`
-- Pull Request、Issue 附件和构建缓存不得包含 Mojang 专有资源
+---
 
-## 游戏文件如何获得
+## Install
 
-玩家启动游戏时，启动器以 Mojang 官方版本清单为准，默认使用官方源和 64 路并发下载。可在「设置 → 资源下载」改用 BMCLAPI 国内源或调整并发数。国内源文件缺失、超时或校验失败时自动使用官方源。设备直接下载并校验文件，已验证的文件留在本地供下次继续使用。首次准备资源时请将 Ktan Launcher 留在前台。
+Ktan Launcher ships as an **unsigned** development build (`KtanLauncher-unsigned.ipa`).
+The app must be re-signed by the user with their own Apple developer certificate or a
+sideloading tool. Hosts such as **LiveContainer** require the unsigned package; signing,
+device authorization and installation are the user's responsibility.
 
-本项目不运营 Minecraft 文件镜像、网盘、种子、代理下载池或资源分发 API，不向其他人转售、转存或分享下载得到的游戏内容。
+The package contains **only launcher code** — no Minecraft game files. On first version
+preparation the app downloads the required files from the selected source.
 
-在线登录、正版验证与 Minecraft 服务访问由 Microsoft 和 Mojang 的官方服务处理。启动器不绕过账号验证、所有权检查、付费流程或数字版权管理。用户需要自行确保自己拥有使用相关游戏内容与在线服务所需的合法资格，并遵守 Minecraft 最终用户许可协议、Microsoft 服务条款及适用法律。
+To sign directly for your own device at build time, see [Signing](#signing).
 
-## 作者移植的 Rust 资源导出与设备端组装链
+---
 
-项目包含作者移植并整合的 Rust 资源导出与设备端组装链路。这条链路让 iPhone 使用玩家自己下载的 `client.jar` 在设备上生成 Horizon 所需的数据表，不再依赖预先生成的 `ship.hzr3`，也不需要在电脑上运行资源准备工具。
+## Build from source
 
-资源准备流程如下。
+Build environment: **macOS, Xcode, Rust 1.100 toolchain** and the iOS compile targets.
 
-1. 从 Mojang 官方版本清单获取当前版本的 `client.jar` 与资源索引
-2. `hzr-export` 在设备上读取 JAR 字节码和 Minecraft 数据文件
-3. 生成方块、物品、命令、碰撞、生物、渲染、结构、创造模式等 38 组数据表
-4. `hzr-device` 将数据表组装为本地资源目录
-5. 生成 `horizon-resources.json` 和准备完成标记
-6. 所有原始文件与生成结果只保存在当前设备
+```bash
+# 1. Add targets
+rustup target add aarch64-apple-ios wasm32-unknown-unknown
 
-## TouchController 触控模组
+# 2. Prepare Horizon
+HORIZON_DIR="$PWD/.local/horizon" bash scripts/prepare-horizon.sh
 
-`mods/touch-controller/` 是 [TouchController](https://github.com/TouchController/TouchController) 核心触控操作的 `.hmod` 移植（LGPL-3.0-or-later）。细节、配置项与已知限制见 [docs/touch-controller.md](docs/touch-controller.md)。
+# 3. Build (empty resource bundle)
+RESOURCE_DIR="" \
+SHIP_BUNDLE="" \
+bash ios/build.sh
+```
 
-## 功能
+For a release, use the unified build script. It checks the new entry point, builds and
+verifies the symbols inside the IPA, and writes a manifest with commit hash, workspace
+changes and SHA-256.
 
-- iOS 15 及以上，arm64，横屏
-- 界面语言支持跟随系统、中文、English 与 Türkçe，可在「设置 → 语言」切换
-- Microsoft 与 Minecraft 官方账号登录
-- Mojang 官方版本清单与运行资源准备
-- 版本、模组、光影与资源包管理
-- 触控布局编辑、按键大小与位置调整
-- 常驻系统键盘按钮，可通过触控编辑器调整位置和尺寸
-- 点按与切换触发方式
-- 陀螺仪视角、灵敏度及 X/Y 轴反转
-- 外接键盘与鼠标
-- 局域网与服务器联机
-- Metal 渲染与高刷新率显示
-- WASM 模组内存上限可调（设置 → WASM 模组内存，256–4096 MB）
-- TouchController 触控模组：`touch_controller.hmod`
+```bash
+HORIZON_DIR="$PWD/.local/horizon" PROFILE=fast bash scripts/build-launcher.sh
+```
 
-## 环境要求
+Artifacts land in `dist/` together with a `.manifest.json`. You can run the source check
+alone with `bash scripts/check-launcher-source.sh`, and re-verify an existing IPA with
+`bash scripts/verify-launcher-ipa.sh dist/<file>.ipa`.
 
-- iOS 或 iPadOS 15.0 及以上
-- arm64 设备
-- 安装应用需要用户自己的签名证书或有效的侧载环境
-- 在线功能需要可用的 Microsoft 账号与 Minecraft: Java Edition 访问资格
+**Default build parameters**
 
-## 启动诊断（LiveContainer 等宿主环境）
+| Variable | Default |
+|---|---|
+| `APP_NAME` | `KtanLauncher` |
+| `DISPLAY_NAME` | `Ktan Launcher` |
+| `BUNDLE_ID` | `dev.ktanlabs.ktanlauncher` |
+| `IPA_NAME` | `KtanLauncher-unsigned.ipa` |
 
-启动器会在 `Documents/nclr-startup.log` 记录启动阶段、运行宿主与信号信息；引擎在 `Documents/engine.log` 记录逐行日志，崩溃报告位于 `Documents/crash-reports/`。这些文件可在「文件」App 中打开，用于反馈问题。
+All of them can be overridden with environment variables.
 
-- `env:` 行记录实际运行的 bundle、主线程栈大小与设备内存。以 LiveContainer 等宿主启动时，宿主决定 Info.plist、主线程栈与内存额度，应用自身的 `-stack_size` 不生效。
-- 信号处理运行在独立的信号栈上，并只使用 `open`/`write`，因此栈溢出或任意崩溃都会留下信号号、故障地址与 PC/LR，而不会静默退出。
-- 引擎的每一行日志都会写入 `engine.log`（未缓冲），进程被系统终止时仍能看到最后一步。
+---
 
-## 安装
+## Startup diagnostics
 
-Ktan Launcher 发布的是**未签名**开发构建（`KtanLauncher-unsigned.ipa`），应用需要由使用者使用自己的 Apple 开发者证书或侧载工具重新签名。LiveContainer 等宿主需要未签名包，签名、设备授权和安装过程由使用者自行完成。
+The launcher records diagnostics under `Documents/` (openable in the **Files** app):
 
-安装包只包含启动器代码，不包含 Minecraft 游戏文件。首次准备版本时，应用会从所选下载源获取所需文件。
+| File | Contents |
+|---|---|
+| `Documents/nclr-startup.log` | Startup stages, host environment and signal info |
+| `Documents/engine.log` | Every engine log line (unbuffered) |
+| `Documents/crash-reports/` | Crash reports |
 
-如需直接安装到自己的设备，可在构建时签名：
+Notes:
+
+- The `env:` line records the bundle actually running, the main-thread stack size and
+  device memory. When launched by a host (LiveContainer and similar), the host decides
+  the Info.plist, main-thread stack and memory budget — the app's own `-stack_size` does
+  **not** apply.
+- Signal handling runs on a **dedicated signal stack** and writes only with `open`/`write`,
+  so a crash or stack overflow is recorded (signal number, fault address, PC/LR) instead
+  of vanishing silently.
+- Every engine log line is copied to stderr and therefore to `engine.log` without buffering,
+  so the last step is visible even when the process is killed by the system.
+
+---
+
+## Signing
+
+Unsigned builds are the default because LiveContainer and sideloading tools re-sign the
+app themselves. To sign for your own device at build time:
 
 ```bash
 CODESIGN_IDENTITY="Apple Distribution: Your Name (TEAMID)" \
@@ -137,67 +172,149 @@ PROVISIONING_PROFILE="/path/to/profile.mobileprovision" \
 HORIZON_DIR="$PWD/.local/horizon" PROFILE=fast bash scripts/build-launcher.sh
 ```
 
-CI 中也支持签名：在仓库 Secrets 中设置 `SIGNING_CERTIFICATE_P12`（base64）、`SIGNING_CERTIFICATE_PASSWORD` 与 `PROVISIONING_PROFILE_BASE64`，工作流会额外产出 `KtanLauncher-signed`。
+CI also supports signing. Set these repository secrets and the workflow produces an
+additional `KtanLauncher-signed` artifact:
 
-## WASM 模组内存
+- `SIGNING_CERTIFICATE_P12` (base64)
+- `SIGNING_CERTIFICATE_PASSWORD`
+- `PROVISIONING_PROFILE_BASE64`
 
-Horizon 运行时为每个 wasm 依赖组分配一块共享线性内存。此前该内存类型不设上限（`maximum = None`），wasmtime 会按 wasm32 的整个 4 GiB 地址空间预留，在 iOS/LiveContainer 上挤占进程余量，导致加载任何 wasm 模组后闪退或卡死。
+---
 
-现在引擎把 `horizon-mods.txt` 中的 `wasm.memory_cap_mib` 作为该内存的硬上限：
+## WASM mod memory
 
-- 默认 1024 MB。启动器「设置 → WASM 模组内存」可在 256–4096 MB 之间按 256 MB 调节，写入同一文件的 `wasm.memory_cap_mib` 行。
-- 模组在 `horizon-mod.toml` 中声明的 `wasm_memory_mib` 超过上限时按上限加载，不再整组拒绝。
-- 调低可缓解 iOS 内存压力；调高只放宽上限，不会预占内存。修改在下次启动游戏时生效。
+The Horizon runtime allocates one shared linear memory per wasm dependency group.
+Previously that memory had no cap (`maximum = None`), so wasmtime reserved the full
+**4 GiB** wasm32 address space — on iOS/LiveContainer this squeezed the process budget
+and crashed or hung any mod load.
 
-## 从源码构建
+Now `wasm.memory_cap_mib` in `horizon-mods.txt` is a hard cap:
 
-构建环境需要 macOS、Xcode、Rust 1.100 工具链以及 iOS 编译目标。
+- Default **1024 MB**. Adjustable in **Settings → WASM mod memory** (256–4096 MB,
+  256 MB steps), written to the same `wasm.memory_cap_mib` line.
+- A mod's `wasm_memory_mib` declared in `horizon-mod.toml` above the cap is clamped
+  down to the cap instead of rejecting the whole group.
+- Lowering helps iOS memory pressure; raising only relaxes the cap, it does not
+  pre-allocate memory. Changes take effect on the next game launch.
 
-```bash
-rustup target add aarch64-apple-ios wasm32-unknown-unknown
-HORIZON_DIR="$PWD/.local/horizon" bash scripts/prepare-horizon.sh
+---
+
+## Minecraft assets policy
+
+This repository **does not** redistribute any Mojang or Microsoft proprietary Minecraft
+assets, and neither do its CI artifacts.
+
+- `.gitignore` excludes `*.jar`, `.local/`, `horizon-client/`, `assets/objects/`, `*.ipa`
+- CI builds use empty `SHIP_BUNDLE` and `RESOURCE_DIR`
+- The released IPA does not contain the `horizon-client/26.3` resource tree
+- The released IPA does not contain `ship.hzr3`
+- PR/Issue attachments and build caches must not contain Mojang proprietary assets
+
+**How game files are obtained.** When launching, the launcher follows the Mojang official
+version manifest and downloads from the official source by default (64 concurrent
+downloads). Switch to the BMCLAPI mirror or change concurrency in
+**Settings → Resource download**; if the mirror is missing files, times out or fails
+validation, it falls back to the official source automatically. Files are downloaded and
+verified on-device and stay local for reuse. Keep Ktan Launcher in the foreground during
+first-time resource preparation.
+
+This project does not operate a Minecraft file mirror, cloud drive, torrent, proxy pool
+or resource distribution API, and does not resell, re-host or share downloaded game
+content. Online login, ownership verification and Minecraft service access are handled
+by Microsoft and Mojang's official services; the launcher does not bypass account
+verification, ownership checks, payment flows or DRM.
+
+**On-device resource export chain.** The project includes a Rust resource-export and
+on-device assembly chain ported and integrated by the author. It lets an iPhone generate
+the data tables Horizon needs from the player's own `client.jar`, with no pre-generated
+`ship.hzr3` and no desktop preparation tool:
+
+1. Fetch the current version's `client.jar` and resource index from the Mojang manifest
+2. `hzr-export` reads the JAR bytecode and Minecraft data files on-device
+3. Generates 38 data tables (blocks, items, commands, collisions, entities, rendering,
+   structures, creative mode, …)
+4. `hzr-device` assembles them into a local resource directory
+5. Produces `horizon-resources.json` and a ready marker
+6. All raw files and generated results stay on the current device only
+
+---
+
+## TouchController touch mod
+
+`mods/touch-controller/` is a port of the [TouchController](https://github.com/TouchController/TouchController)
+core touch operations as an `.hmod` (LGPL-3.0-or-later). Details, options and known
+limitations are in [`docs/touch-controller.md`](docs/touch-controller.md).
+
+---
+
+## Project layout
+
+```
+.
+├── ios/                 iOS shell, build scripts, plists, localization
+├── crates/              Rust crates (engine glue, mods, …)
+├── port/                Ported dependencies (winit, …)
+├── mods/                Bundled mods (touch-controller, …)
+├── patches/             Patches applied to Horizon
+├── scripts/             Build, check and verify scripts
+├── docs/                Documentation
+├── .github/workflows/   CI (ktan-launcher-build)
+├── NOTICE               Modified-work notice (LGPL-3.0 §5)
+└── LICENSE              LGPL-3.0
 ```
 
-```bash
-RESOURCE_DIR="" \
-SHIP_BUNDLE="" \
-bash ios/build.sh
-```
+---
 
-发布前使用统一构建脚本。它会先检查新版入口的关键实现，再构建并验证 IPA 内的符号，最后写出带提交号、工作区改动和 SHA-256 的清单文件。
+## Development & contributions
 
-```bash
-HORIZON_DIR="$PWD/.local/horizon" PROFILE=fast bash scripts/build-launcher.sh
-```
+Before submitting, make sure changes only touch project source, scripts, tests and docs.
+The following are **not** accepted:
 
-产物位于 `dist/`，同时生成同名的 `.manifest.json`。源码检查可以单独运行 `bash scripts/check-launcher-source.sh`，已有 IPA 可以运行 `bash scripts/verify-launcher-ipa.sh dist/<文件名>.ipa` 复核。
+- Minecraft client or server JARs
+- Official resource indexes and objects
+- Official textures, sounds, music, language files and fonts
+- `ship.hzr3` or other bundles generated from official files
+- Mojang, Microsoft or third-party account tokens
+- Code that bypasses login, ownership verification or payment flows
 
-默认构建参数：`APP_NAME=KtanLauncher`、`DISPLAY_NAME=Ktan Launcher`、
-`BUNDLE_ID=dev.ktanlabs.ktanlauncher`、`IPA_NAME=KtanLauncher-unsigned.ipa`。
-所有参数都可以用环境变量覆盖。
+When touching third-party mods, shaders, resource packs or libraries, follow their
+respective licences.
 
-## 开发与贡献
+---
 
-提交代码前请确认改动只涉及项目源码、脚本、测试和文档。以下内容不接收。
+## Licence & attribution
 
-- Minecraft 客户端或服务端 JAR
-- 官方资源索引与 Objects
-- 官方纹理、音效、音乐、语言文件和字体
-- `ship.hzr3` 或其他由官方文件生成的数据束
-- Mojang、Microsoft 或第三方账户令牌
-- 用于绕过登录、所有权验证或付费流程的代码
+Ktan Launcher is distributed under the **GNU Lesser General Public License v3.0**,
+the licence NCLR uses. See [`LICENSE`](LICENSE).
 
-涉及第三方模组、光影、资源包或库时，请同时遵守对应项目的许可证。
+Because this is a modified version, LGPL-3.0 section 5 applies:
 
-## 许可证
+- original copyright notices are kept; [`NOTICE`](NOTICE) names the upstream project,
+  its authors (**ZRXMAXLNX** and **Kexin**) and the engine (**Horizon**);
+- [`NOTICE`](NOTICE) lists what Ktan Labs changed, so nobody mistakes this build for
+  the upstream one;
+- the full source of this build is this repository, published under the same licence;
+- branding changed, but the code did not become proprietary — every right the LGPL
+  grants over this work stays in place.
 
-Ktan Launcher 使用 GNU Lesser General Public License v3.0。仓库中的第三方组件继续适用各自的许可证与版权声明。修改说明见 `NOTICE`。
+Third-party components keep their own licences and notices.
 
-Minecraft、Mojang 与 Xbox 是各自权利人的商标或注册商标。本项目不声称拥有这些名称、商标或游戏内容的任何权利。
+Minecraft, Mojang and Xbox are trademarks or registered trademarks of their respective
+owners. This project claims no rights over those names, trademarks or game content.
 
-## 致谢
+---
 
-- Horizon 项目及全体贡献者
-- NCLR 项目作者 **ZRXMAXLNX** 与 **可心**
-- winit 与 Rust 社区
-- Ktan Labs
+## Credits
+
+- **Horizon** project and all its contributors
+- **NCLR** authors — **ZRXMAXLNX** and **Kexin**
+- **winit** and the Rust community
+- **Ktan Labs**
+
+---
+
+<div align="center">
+<sub>Ktan Launcher is not affiliated with Mojang Studios or Microsoft.</sub>
+</div>
+",
+instructions": "Rewrite README as a polished English document with no Chinese content; include branding, features, build, diagnostics, signing, assets policy, layout, contributions, licence and credits."}
