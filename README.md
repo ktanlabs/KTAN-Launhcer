@@ -316,5 +316,3 @@ owners. This project claims no rights over those names, trademarks or game conte
 <div align="center">
 <sub>Ktan Launcher is not affiliated with Mojang Studios or Microsoft.</sub>
 </div>
-",
-instructions": "Rewrite README as a polished English document with no Chinese content; include branding, features, build, diagnostics, signing, assets policy, layout, contributions, licence and credits."}
