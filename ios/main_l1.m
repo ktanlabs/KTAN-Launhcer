@@ -29,6 +29,8 @@
 #include <pthread.h>
 #include <sys/ucontext.h>
 #include <malloc/malloc.h>
+#include <sys/mman.h>
+#include <errno.h>
 
 extern int horizon_ios_run(const char *resources, const char *game_dir);
 extern void horizon_ios_add_motion(double dx, double dy);
@@ -48,6 +50,63 @@ extern void horizon_ios_touch(uint64_t touch_id, int phase, double x, double y);
 
 static BOOL NCLRPointerLockWanted = NO;
 static BOOL NCLRHardwareGameActive = NO;
+
+// ---------------------------------------------------------------------------
+// Hosts such as LiveContainer run this executable on a main thread whose stack
+// is fixed at ~1 MB, so the linker's -stack_size setting (160 MB) is ignored.
+// The engine needs far more than 1 MB of stack, so running it directly on such
+// a thread overflows the stack (SIGSEGV, code 2) and the app vanishes. When the
+// main thread's stack is too small we move the SP onto a freshly allocated
+// 136 MB region for the duration of the run; thread identity stays "main",
+// which is what UIKit requires.
+// ---------------------------------------------------------------------------
+static void *NCLRBigStackBase = NULL;
+static size_t NCLRBigStackSize = 0;
+
+typedef int (*NCLRLaunchFn)(const char *, const char *);
+
+static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game) {
+    size_t mainStack = pthread_get_stacksize_np(pthread_self());
+    // 8 MB is a comfortable threshold: native builds get 160 MB from the
+    // linker, anything below this is a host-imposed (LiveContainer) limit.
+    if (mainStack >= 8 * 1024 * 1024) {
+        return horizon_ios_run(resources, game);
+    }
+    if (NCLRBigStackBase == NULL) {
+        NCLRBigStackSize = 136ULL * 1024 * 1024;
+        NCLRBigStackBase = mmap(NULL, NCLRBigStackSize, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (NCLRBigStackBase == MAP_FAILED) {
+            NCLRBigStackBase = NULL;
+            fprintf(stderr, "NCLR: cannot allocate 136 MB stack: %s\n", strerror(errno));
+            fflush(stderr);
+            return horizon_ios_run(resources, game);
+        }
+        // Guard page at the bottom of the (downward-growing) stack.
+        mprotect(NCLRBigStackBase, 4096, PROT_NONE);
+        fprintf(stderr, "NCLR: main thread stack %zu kB < 8 MB; switching to "
+                        "136 MB stack for engine run\n", mainStack / 1024);
+        fflush(stderr);
+    }
+    void *stackTop = (char *)NCLRBigStackBase + NCLRBigStackSize;
+    stackTop = (void *)((uintptr_t)stackTop & ~((uintptr_t)15));
+    int result = 0;
+    void *savedSp = NULL;
+    NCLRLaunchFn fn = horizon_ios_run;
+    __asm__ volatile(
+        "mov %[saved], sp\n"
+        "mov sp, %[top]\n"
+        "mov x0, %[res]\n"
+        "mov x1, %[gm]\n"
+        "blr %[fn]\n"
+        "mov %[ret], w0\n"
+        "mov sp, %[saved]\n"
+        : [saved] "=&r"(savedSp), [ret] "=r"(result)
+        : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game), [fn] "r"(fn)
+        : "x0", "x1", "lr", "memory", "cc"
+    );
+    return result;
+}
 
 @interface UIViewController (NCLRPointerLock)
 @end
@@ -4566,7 +4625,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
             resources.lastPathComponent, displayHDR, (long)screenLimit);
     NCLRLog(@"launch: calling horizon_ios_run on %@ thread",
             NSThread.isMainThread ? @"the main" : @"a background");
-    int result = horizon_ios_run(resources.UTF8String, game.UTF8String);
+    int result = NCLRRunHorizonOnAdequateStack(resources.UTF8String, game.UTF8String);
     unsetenv("HORIZON_IOS_TOUCH_CONTROLLER");
     NCLRLog(@"engine returned %d", result);
     NCLRHardwareGameActive = NO;

@@ -152,7 +152,9 @@ Notes:
 - The `env:` line records the bundle actually running, the main-thread stack size and
   device memory. When launched by a host (LiveContainer and similar), the host decides
   the Info.plist, main-thread stack and memory budget — the app's own `-stack_size` does
-  **not** apply.
+  **not** apply. If the main thread has less than 8 MB of stack, the engine is run on a
+  freshly allocated 136 MB stack (thread identity stays `main`, which UIKit requires),
+  so a host-imposed 1 MB stack no longer overflows.
 - Signal handling runs on a **dedicated signal stack** and writes only with `open`/`write`,
   so a crash or stack overflow is recorded (signal number, fault address, PC/LR) instead
   of vanishing silently.
