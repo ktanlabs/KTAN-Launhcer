@@ -60,6 +60,14 @@ static BOOL NCLRHardwareGameActive = NO;
 // 136 MB region for the duration of the run; thread identity stays "main",
 // which is what UIKit requires.
 // ---------------------------------------------------------------------------
+// Minimum stack the engine needs on the thread that enters wasm: 128 MiB of
+// guest stack plus headroom for the host frames that share it. Native builds
+// get this from the linker (-stack_size 0xA000000); a host such as
+// LiveContainer runs the guest on its own main thread, whose stack is far
+// smaller, so we move the stack pointer onto a region of this size for the
+// duration of the run. Thread identity is unchanged, which is what UIKit needs.
+#define NCLR_ENGINE_STACK_BYTES (136ULL * 1024 * 1024)
+
 static void *NCLRBigStackBase = NULL;
 static size_t NCLRBigStackSize = 0;
 
@@ -67,32 +75,48 @@ typedef int (*NCLRLaunchFn)(const char *, const char *);
 
 static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game) {
     size_t mainStack = pthread_get_stacksize_np(pthread_self());
-    // 8 MB is a comfortable threshold: native builds get 160 MB from the
-    // linker, anything below this is a host-imposed (LiveContainer) limit.
-    if (mainStack >= 8 * 1024 * 1024) {
+
+    // Only skip the switch when the current thread already has at least the
+    // engine's requirement. A host that hands us an intermediate size (more
+    // than a few MiB but less than 136 MiB) would otherwise overflow.
+    if (mainStack >= NCLR_ENGINE_STACK_BYTES) {
         return horizon_ios_run(resources, game);
     }
+
     if (NCLRBigStackBase == NULL) {
-        NCLRBigStackSize = 136ULL * 1024 * 1024;
+        NCLRBigStackSize = NCLR_ENGINE_STACK_BYTES;
         NCLRBigStackBase = mmap(NULL, NCLRBigStackSize, PROT_READ | PROT_WRITE,
                                MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
         if (NCLRBigStackBase == MAP_FAILED) {
             NCLRBigStackBase = NULL;
-            fprintf(stderr, "NCLR: cannot allocate 136 MB stack: %s\n", strerror(errno));
+            fprintf(stderr, "NCLR: cannot allocate %zu MiB stack: %s\n",
+                    NCLRBigStackSize / (1024 * 1024), strerror(errno));
             fflush(stderr);
             return horizon_ios_run(resources, game);
         }
-        // Guard page at the bottom of the (downward-growing) stack.
-        mprotect(NCLRBigStackBase, 4096, PROT_NONE);
-        fprintf(stderr, "NCLR: main thread stack %zu kB < 8 MB; switching to "
-                        "136 MB stack for engine run\n", mainStack / 1024);
+        // Guard page at the low end of the downward-growing stack.
+        if (mprotect(NCLRBigStackBase, 4096, PROT_NONE) != 0) {
+            fprintf(stderr, "NCLR: cannot protect stack guard page: %s\n",
+                    strerror(errno));
+            fflush(stderr);
+        }
+        fprintf(stderr, "NCLR: main thread stack %zu KiB < %zu MiB; switching "
+                        "to %zu MiB stack for engine run\n",
+                mainStack / 1024, NCLRBigStackSize / (1024 * 1024),
+                NCLRBigStackSize / (1024 * 1024));
         fflush(stderr);
     }
+
     void *stackTop = (char *)NCLRBigStackBase + NCLRBigStackSize;
     stackTop = (void *)((uintptr_t)stackTop & ~((uintptr_t)15));
+
     long result = 0;
     void *savedSp = NULL;
     NCLRLaunchFn fn = horizon_ios_run;
+
+    // Caller-saved registers x0-x18 and lr are destroyed by the call; listing
+    // them forces the compiler to spill anything live (notably savedSp) across
+    // the asm instead of keeping it in a clobbered register.
     __asm__ volatile(
         "mov %[saved], sp\n"
         "mov sp, %[top]\n"
@@ -102,9 +126,13 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
         "mov %[ret], x0\n"
         "mov sp, %[saved]\n"
         : [saved] "=&r"(savedSp), [ret] "=r"(result)
-        : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game), [fn] "r"(fn)
-        : "x0", "x1", "lr", "memory", "cc"
+        : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game),
+          [fn] "r"(fn)
+        : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
+          "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18",
+          "lr", "memory", "cc"
     );
+
     return (int)result;
 }
 
