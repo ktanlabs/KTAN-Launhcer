@@ -48,6 +48,11 @@ jobs:
       - name: Build iOS static library
         env:
           HORIZON_DIR: ${{ runner.temp }}/horizon
+          # Abort on panic instead of unwinding: the engine runs on a switched
+          # stack, and unwinding across that boundary is undefined behaviour
+          # that can corrupt state and hang the app. Aborting turns a panic
+          # into a clean SIGABRT that the shell's signal handler logs.
+          RUSTFLAGS: -C panic=abort
         run: |
           set -euxo pipefail
           cd "$HORIZON_DIR"
