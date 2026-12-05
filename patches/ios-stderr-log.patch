@@ -1,0 +1,16 @@
+diff --git a/crates/horizon-client-render/src/logging.rs b/crates/horizon-client-render/src/logging.rs
+--- a/crates/horizon-client-render/src/logging.rs
++++ b/crates/horizon-client-render/src/logging.rs
+@@ -502,7 +502,11 @@
+             ),
+             _ => {}
+         }
+-        let stderr = horizon.then(|| message.clone());
++        // The iOS shell points stderr at Documents/engine.log, which is
++        // unbuffered: a line reaches it even when the process is killed before
++        // the log writer thread flushed. Every line goes there on iOS, so a
++        // startup that dies leaves a record of the last step it reached.
++        let stderr = (horizon || cfg!(target_os = "ios")).then(|| message.clone());
+         tap(thread, level, &message);
+         self.send(thread, level, &message, stderr);
+         if gate == Gate::Last {

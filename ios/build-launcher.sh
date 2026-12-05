@@ -1,15 +1,15 @@
 #!/bin/bash
-# Build the standalone legacy NCLR L1 launcher IPA. It links no game engine and no
+# Build the standalone legacy Ktan Launcher L1 launcher IPA. It links no game engine and no
 # Mojang-derived data: versions and mods are managed locally, and the future
 # game app receives the selected version through nclr-game://.
 set -euxo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP_NAME="${APP_NAME:-NCLR}"
-DISPLAY_NAME="${DISPLAY_NAME:-NCLR}"
-BUNDLE_ID="${BUNDLE_ID:-dev.zrxmaxlnx.nclr}"
+APP_NAME="${APP_NAME:-KtanLauncher}"
+DISPLAY_NAME="${DISPLAY_NAME:-Ktan Launcher}"
+BUNDLE_ID="${BUNDLE_ID:-dev.ktanlabs.ktanlauncher}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
-IPA_NAME="${IPA_NAME:-NCLR-Launcher-unsigned.ipa}"
+IPA_NAME="${IPA_NAME:-KtanLauncher-Launcher-unsigned.ipa}"
 MAIN_SOURCE="${MAIN_SOURCE:-$ROOT/ios/main_launcher_only.m}"
 OUT="${BUILD_DIR:-$ROOT/build-launcher}"
 APP="$OUT/$APP_NAME.app"

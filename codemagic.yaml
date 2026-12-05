@@ -1,6 +1,6 @@
 workflows:
-  nclr-ios:
-    name: NCLR iOS
+  ktan-launcher-ios:
+    name: Ktan Launcher iOS
     instance_type: mac_mini_m2
     max_build_duration: 120
     environment:
@@ -22,18 +22,19 @@ workflows:
           source "$HOME/.cargo/env"
           cd "$HORIZON_DIR"
           IPHONEOS_DEPLOYMENT_TARGET=15.0 cargo build -p horizon-ios --target aarch64-apple-ios --profile fast
-      - name: Package NCLR
+      - name: Package Ktan Launcher
         script: |
           cd "$CM_BUILD_DIR"
           HORIZON_DIR="$HORIZON_DIR" PROFILE=fast \
-            APP_NAME=NCLR \
+            APP_NAME=KtanLauncher \
+            DISPLAY_NAME="Ktan Launcher" \
             MAIN_SOURCE="$PWD/ios/main_l1.m" \
             INFO_PLIST="$PWD/ios/Info-launcher.plist" \
-            BUNDLE_ID=dev.zrxmaxlnx.nclr \
-            IPA_NAME=NCLR-L1.1-unsigned.ipa \
+            BUNDLE_ID=dev.ktanlabs.ktanlauncher \
+            IPA_NAME=KtanLauncher-unsigned.ipa \
             ICON_DIR="$PWD/ios/icons" \
             RESOURCE_DIR="" SHIP_BUNDLE="" \
-            BUILD_DIR="$PWD/build-nclr" DIST_DIR="$PWD/dist-nclr" \
+            BUILD_DIR="$PWD/build-ktan" DIST_DIR="$PWD/dist-ktan" \
             bash ios/build.sh
     artifacts:
-      - dist-nclr/*.ipa
+      - dist-ktan/*.ipa

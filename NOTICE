@@ -1,0 +1,50 @@
+Ktan Launcher — notice of a modified work
+=========================================
+
+Ktan Launcher is a modified build of NCLR, published by Ktan Labs.
+
+Upstream work
+-------------
+
+- NCLR — an iOS launcher for Minecraft: Java Edition.
+  Authors: ZRXMAXLNX and 可心.
+  Upstream: https://github.com/NativeCraftLauncherRust/NCLR
+  Licence: GNU Lesser General Public License v3.0 (see LICENSE).
+
+- Horizon — the Rust/wgpu Minecraft: Java Edition client NCLR builds on.
+  Contributors: the Horizon project and everyone listed in its history.
+  Used here as the game engine, with the patch set in `patches/`.
+
+- winit, the TouchController touch mod (LGPL-3.0-or-later), and the Rust crates
+  named in the engine's Cargo.lock keep their own licences and notices.
+
+Statement of changes (LGPL-3.0 section 5)
+-----------------------------------------
+
+This build differs from NCLR in the following ways, as of December 2026:
+
+- Product name, publisher, bundle identifier (`dev.ktanlabs.ktanlauncher`),
+  display name (`Ktan Launcher`), IPA and artifact names, and the in-app
+  about text. The launcher UI strings are translated in
+  `ios/NCLRLocalization.m`.
+- Startup diagnostics: the iOS shell installs a signal handler that runs on a
+  dedicated signal stack and writes only with `open`/`write`, so a crash or a
+  stack overflow is recorded instead of disappearing. It also records the
+  bundle identifier, main-thread stack size and device memory it is running
+  with, which tells a host-launched run (LiveContainer and similar) from a
+  normal one. A new engine patch (`patches/ios-stderr-log.patch`) copies every
+  engine log line to stderr, and therefore to `Documents/engine.log`.
+- Optional device signing (`CODESIGN_IDENTITY`, `PROVISIONING_PROFILE`,
+  `ENTITLEMENTS`) in `ios/build.sh` and in the CI workflow. Unsigned builds
+  stay the default, because LiveContainer and the sideloading tools re-sign the
+  app themselves.
+
+Internal identifiers keep the `NCLR` prefix, the `nclr` URL scheme and the
+`NCLR*` preference keys. They are implementation details, not branding, and
+keeping them makes the diff against upstream reviewable.
+
+No proprietary Minecraft assets are included. Ktan Launcher is not affiliated
+with Mojang Studios or Microsoft.
+
+This notice must travel with every redistribution of this build, together with
+`LICENSE`.

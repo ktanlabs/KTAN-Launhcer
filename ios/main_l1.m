@@ -26,6 +26,9 @@
 #include <limits.h>
 #include <execinfo.h>
 #include <signal.h>
+#include <pthread.h>
+#include <sys/ucontext.h>
+#include <malloc/malloc.h>
 
 extern int horizon_ios_run(const char *resources, const char *game_dir);
 extern void horizon_ios_add_motion(double dx, double dy);
@@ -442,23 +445,83 @@ static void NCLRConfigureAudioSessionForMixing(void) {
 
 static char NCLRCrashLogPath[PATH_MAX];
 
-/// Async-signal-safe enough for a last word: the path was copied at install
-/// time, and only open/write/backtrace are used before re-raising.
-static void NCLRWriteCrashAndReraise(int signalNumber) {
+/// The signal handler may only call the handful of libc functions POSIX marks
+/// async-signal-safe. `backtrace()` is not one of them: it reads the dynamic
+/// loader's state and can take a lock the faulting thread already holds. A
+/// handler that blocks there never writes its line, iOS eventually kills the
+/// app for not responding, and the crash leaves no trace at all. These three
+/// helpers format without allocating so the handler stays safe.
+static size_t NCLRAppendText(char *buffer, size_t at, size_t capacity, const char *text) {
+    while (*text && at + 1 < capacity) {
+        buffer[at++] = *text++;
+    }
+    return at;
+}
+
+static size_t NCLRAppendHex(char *buffer, size_t at, size_t capacity, uint64_t value) {
+    static const char digits[] = "0123456789abcdef";
+    char flipped[16];
+    size_t count = 0;
+    do {
+        flipped[count++] = digits[value & 0xf];
+        value >>= 4;
+    } while (value && count < sizeof(flipped));
+    at = NCLRAppendText(buffer, at, capacity, "0x");
+    while (count > 0 && at + 1 < capacity) {
+        buffer[at++] = flipped[--count];
+    }
+    return at;
+}
+
+static size_t NCLRAppendDecimal(char *buffer, size_t at, size_t capacity, long long value) {
+    char flipped[24];
+    size_t count = 0;
+    uint64_t magnitude = value < 0 ? (uint64_t)(-value) : (uint64_t)value;
+    do {
+        flipped[count++] = (char)('0' + (int)(magnitude % 10));
+        magnitude /= 10;
+    } while (magnitude && count < sizeof(flipped));
+    if (value < 0) at = NCLRAppendText(buffer, at, capacity, "-");
+    while (count > 0 && at + 1 < capacity) {
+        buffer[at++] = flipped[--count];
+    }
+    return at;
+}
+
+/// Last word before the process ends: the signal, the faulting address and the
+/// program counter, written with open/write/close only.
+static void NCLRSignalHandler(int signalNumber, siginfo_t *info, void *context) {
     int descriptor = open(NCLRCrashLogPath, O_WRONLY | O_APPEND | O_CREAT, 0644);
     if (descriptor >= 0) {
-        char header[128];
-        int length = snprintf(header, sizeof(header), "\nFATAL signal %d\n", signalNumber);
-        if (length > 0) {
-            ssize_t ignored = write(descriptor, header, (size_t)length);
-            (void)ignored;
+        char buffer[384];
+        size_t at = 0;
+        at = NCLRAppendText(buffer, at, sizeof(buffer), "\nFATAL signal ");
+        at = NCLRAppendDecimal(buffer, at, sizeof(buffer), signalNumber);
+        at = NCLRAppendText(buffer, at, sizeof(buffer), " code ");
+        at = NCLRAppendDecimal(buffer, at, sizeof(buffer), info ? info->si_code : 0);
+        at = NCLRAppendText(buffer, at, sizeof(buffer), " addr ");
+        at = NCLRAppendHex(buffer, at, sizeof(buffer),
+                           info ? (uint64_t)(uintptr_t)info->si_addr : 0);
+#if defined(__arm64__)
+        ucontext_t *state = (ucontext_t *)context;
+        if (state) {
+            at = NCLRAppendText(buffer, at, sizeof(buffer), "\npc ");
+            at = NCLRAppendHex(buffer, at, sizeof(buffer), state->uc_mcontext->__ss.__pc);
+            at = NCLRAppendText(buffer, at, sizeof(buffer), " lr ");
+            at = NCLRAppendHex(buffer, at, sizeof(buffer), state->uc_mcontext->__ss.__lr);
+            at = NCLRAppendText(buffer, at, sizeof(buffer), " sp ");
+            at = NCLRAppendHex(buffer, at, sizeof(buffer), state->uc_mcontext->__ss.__sp);
+            at = NCLRAppendText(buffer, at, sizeof(buffer), " fp ");
+            at = NCLRAppendHex(buffer, at, sizeof(buffer), state->uc_mcontext->__ss.__fp);
         }
-        void *frames[64];
-        int count = backtrace(frames, 64);
-        backtrace_symbols_fd(frames, count, descriptor);
+#endif
+        at = NCLRAppendText(buffer, at, sizeof(buffer), "\n");
+        ssize_t ignored = write(descriptor, buffer, at);
+        (void)ignored;
         close(descriptor);
     }
-    signal(signalNumber, SIG_DFL);
+    // `SA_RESETHAND` put the default action back on entry: raising now ends the
+    // process with the original signal, so the system report keeps the reason.
     raise(signalNumber);
 }
 
@@ -467,14 +530,75 @@ static void NCLRUncaughtException(NSException *exception) {
             [exception.callStackSymbols componentsJoinedByString:@"\n"]);
 }
 
+/// A stack that overflows faults on its own guard page, and a handler running on
+/// that same exhausted stack faults again before it writes anything. The
+/// handler therefore runs on this separate stack.
+static uint8_t NCLRSignalStack[64 * 1024];
+
 static void NCLRInstallCrashHandlers(void) {
+    static BOOL installed;
+    if (installed) return;
+    installed = YES;
     NSString *path = NCLRStartupLogPath();
     strlcpy(NCLRCrashLogPath, path.fileSystemRepresentation, sizeof(NCLRCrashLogPath));
     NSSetUncaughtExceptionHandler(&NCLRUncaughtException);
-    const int signals[] = {SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE};
+    stack_t alternate = {0};
+    alternate.ss_sp = NCLRSignalStack;
+    alternate.ss_size = sizeof(NCLRSignalStack);
+    alternate.ss_flags = 0;
+    sigaltstack(&alternate, NULL);
+    struct sigaction action = {0};
+    action.sa_sigaction = NCLRSignalHandler;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND | SA_NODEFER;
+    sigemptyset(&action.sa_mask);
+    const int signals[] = {SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGSYS};
     for (size_t index = 0; index < sizeof(signals) / sizeof(signals[0]); index++) {
-        signal(signals[index], NCLRWriteCrashAndReraise);
+        sigaction(signals[index], &action, NULL);
     }
+}
+
+/// What a host can change about this app without rebuilding it. LiveContainer
+/// and other loaders run a guest app inside their own process: the guest's
+/// Info.plist and its linked main-thread stack size do not apply, and the
+/// memory budget is the host's. Recording it tells a launcher-side failure from
+/// an engine one.
+static void NCLRLogEnvironment(void) {
+    size_t stack = pthread_get_stacksize_np(pthread_self());
+    NSString *bundle = NSBundle.mainBundle.bundleIdentifier ?: @"unknown";
+    NSString *expected = [NSBundle.mainBundle objectForInfoDictionaryKey:@"KtanExpectedBundleID"]
+        ?: (NSString *)@"dev.ktanlabs.ktanlauncher";
+    NCLRLog(@"env: bundle=%@ expected=%@ main_stack=%zu kB memory=%llu MB",
+            bundle, expected, stack / 1024,
+            NSProcessInfo.processInfo.physicalMemory / (1024ull * 1024ull));
+    if (![bundle isEqualToString:expected]) {
+        NCLRLog(@"env: hosted as a guest by %@; its Info.plist, main-thread stack "
+                @"and memory budget are in effect, not this app's", bundle);
+    }
+    // The engine links a 136 MiB guest stack for the thread that enters wasm.
+    // A host that calls the app's main() on its own main thread keeps that
+    // thread's stack, so guest frames run out of it instead.
+    if (stack < 136ull * 1024ull * 1024ull) {
+        NCLRLog(@"env: main thread has %zu kB of stack, the engine needs 136 MB; "
+                @"guest code on the main thread can overflow it", stack / 1024);
+    }
+}
+
+/// Installs the diagnostics from wherever the host actually starts this app. A
+/// loader that supplies its own `UIApplicationDelegate` (LiveContainer and
+/// similar hosts do) never calls the delegate below, so keeping the handlers in
+/// `application:didFinishLaunchingWithOptions:` leaves a signal crash with no
+/// record at all. `main` and the scene connection always run.
+static void NCLRInstallStartupDiagnostics(void) {
+    static BOOL installed;
+    if (installed) return;
+    installed = YES;
+    NCLRInstallCrashHandlers();
+    // Build marker: proves which build is installed (the touch-bridge test
+    // builds print this; older builds do not).
+    NCLRLog(@"ktan build: touch-bridge-v4 (pointer-api flag, launcher guard)");
+    NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
+            UIDevice.currentDevice.model);
+    NCLRLogEnvironment();
 }
 
 /// Whether this display really shows extended range. The engine asks Metal for an
@@ -4013,7 +4137,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
     UIView *hero = [self card];
     hero.backgroundColor = NCLRSunkenSurface();
-    UILabel *heroEyebrow = [self eyebrow:NCLRL(@"NCLR · 游戏大厅")];
+    UILabel *heroEyebrow = [self eyebrow:NCLRL(@"Ktan Launcher · 游戏大厅")];
     heroEyebrow.textColor = NCLRAccent();
     NSString *heroTitleText = selected.name ?: @"Minecraft 26.3";
     UILabel *heroTitle = [self label:heroTitleText
@@ -4396,6 +4520,13 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     launcherWindow.userInteractionEnabled = NO;
     [launcherWindow resignKeyWindow];
     launcherWindow.hidden = YES;
+    NCLRLog(@"launch: engine start (resources %@, refresh %ld, hdr %d)",
+            resources.lastPathComponent, (long)screenLimit, (int)NCLRDisplayOffersHDR());
+    // The system kills a process for its resident footprint, and a host app such
+    // as LiveContainer shares that budget. Hand back everything the launcher no
+    // longer needs before the engine asks for its own.
+    [[NSURLCache sharedURLCache] removeAllCachedResponses];
+    malloc_zone_pressure_relief(NULL, 0);
     NCLRDisplayCadence *cadence = [NCLRDisplayCadence new];
     CADisplayLink *display = [CADisplayLink displayLinkWithTarget:cadence selector:@selector(displayTick:)];
     display.preferredFrameRateRange = highRefresh ? CAFrameRateRangeMake(80, 120, 120)
@@ -4433,6 +4564,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     }
     NCLRLog(@"engine start: resources=%@ display_hdr=%d refresh=%ld",
             resources.lastPathComponent, displayHDR, (long)screenLimit);
+    NCLRLog(@"launch: calling horizon_ios_run on %@ thread",
+            NSThread.isMainThread ? @"the main" : @"a background");
     int result = horizon_ios_run(resources.UTF8String, game.UTF8String);
     unsetenv("HORIZON_IOS_TOUCH_CONTROLLER");
     NCLRLog(@"engine returned %d", result);
@@ -6068,7 +6201,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     UIView *about = [self card];
     UILabel *aboutTitle = [self eyebrow:NCLRL(@"关于")];
     NSString *bundleVersion = [NSBundle mainBundle].infoDictionary[@"NCLRVersionName"] ?: @"V1.0.0";
-    UILabel *aboutText = [self label:[NSString stringWithFormat:NCLRL(@"NCLR Launcher · %@\n作者 ZRXMAXLNX、可心\nMinecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。"), bundleVersion]
+    UILabel *aboutText = [self label:[NSString stringWithFormat:NCLRL(@"Ktan Launcher · %@\nKtan Labs 出品；基于 NCLR（作者 ZRXMAXLNX、可心）修改\nMinecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。"), bundleVersion]
                                   size:11.0 weight:UIFontWeightRegular
                                  color:NCLRColor(0.65, 0.65, 0.65, 1.0)];
     UIStackView *aboutStack = [[UIStackView alloc] initWithArrangedSubviews:@[aboutTitle, aboutText]];
@@ -9259,6 +9392,7 @@ static void NCLRWarmUpNetwork(void) {
     if (![scene isKindOfClass:[UIWindowScene class]]) {
         return;
     }
+    NCLRInstallStartupDiagnostics();
     NCLRLog(@"scene connected");
     UIWindowScene *windowScene = (UIWindowScene *)scene;
     NCLRThemeLoad();
@@ -9428,12 +9562,7 @@ static void NCLRTextInputEndHook(void) {
 
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    NCLRInstallCrashHandlers();
-    // Build marker: proves which build is installed (the touch-bridge test
-    // builds print this; older builds do not).
-    NCLRLog(@"nclr build: touch-bridge-v4 (pointer-api flag, launcher guard)");
-    NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
-            UIDevice.currentDevice.model);
+    NCLRInstallStartupDiagnostics();
     horizon_ios_set_text_input_hooks(NCLRTextInputBeginHook, NCLRTextInputEndHook);
     // A call or Siri interrupts the mixable session; when the system says the
     // game may resume, re-arm the same category so the engine gets its output
@@ -9469,6 +9598,10 @@ static void NCLRTextInputEndHook(void) {
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
+        // Before UIKit starts: a host that supplies its own app delegate never
+        // calls ours, and this is the only place both paths are guaranteed to
+        // reach. Without it a crash leaves nothing behind.
+        NCLRInstallStartupDiagnostics();
         // The launcher owns UIApplicationMain. The engine is started later,
         // from launchTapped, through patched winit's late-start path.
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([NCLRAppDelegate class]));

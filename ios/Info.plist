@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>NCLR</string>
+    <string>KtanLauncher</string>
     <key>CFBundleExecutable</key>
     <string>HorizonIOS</string>
     <key>CFBundleIdentifier</key>

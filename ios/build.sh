@@ -7,10 +7,15 @@
 # Inputs:
 #   HORIZON_DIR       checkout of horizon-rust/horizon with horizon-ios added
 #   CARGO_TARGET_DIR  cargo target directory (default: $HORIZON_DIR/target)
-#   APP_NAME          app/executable name (default: NCLR)
+#   APP_NAME          app/executable name (default: KtanLauncher)
 #   MAIN_SOURCE       Objective-C entry source (default: $ROOT/ios/main_l1.m)
-#   BUNDLE_ID         CFBundleIdentifier (default: dev.zrxmaxlnx.nclr)
-#   DISPLAY_NAME      Home-screen name (default: NCLR)
+#   BUNDLE_ID         CFBundleIdentifier (default: dev.ktanlabs.ktanlauncher)
+#   DISPLAY_NAME      Home-screen name (default: Ktan Launcher)
+#   CODESIGN_IDENTITY Apple identity to sign with ("Apple Distribution: ...").
+#                     Unset keeps the ad-hoc signature that Sideloadly, AltStore
+#                     and LiveContainer re-sign themselves.
+#   PROVISIONING_PROFILE  .mobileprovision to embed when signing for a device
+#   ENTITLEMENTS      .plist of entitlements for that signature (optional)
 #   IPA_NAME          output IPA name (default: ${APP_NAME}-dev-unsigned.ipa)
 #   BUILD_DIR         app build directory (default: $ROOT/build)
 #   DIST_DIR          IPA output directory (default: $ROOT/dist)
@@ -30,10 +35,10 @@ HORIZON_DIR="${HORIZON_DIR:-/tmp/horizon}"
 TARGET_DIR="${CARGO_TARGET_DIR:-$HORIZON_DIR/target}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 PROFILE="${PROFILE:-release}"
-APP_NAME="${APP_NAME:-NCLR}"
+APP_NAME="${APP_NAME:-KtanLauncher}"
 MAIN_SOURCE="${MAIN_SOURCE:-$ROOT/ios/main_l1.m}"
-BUNDLE_ID="${BUNDLE_ID:-dev.zrxmaxlnx.nclr}"
-DISPLAY_NAME="${DISPLAY_NAME:-NCLR}"
+BUNDLE_ID="${BUNDLE_ID:-dev.ktanlabs.ktanlauncher}"
+DISPLAY_NAME="${DISPLAY_NAME:-Ktan Launcher}"
 IPA_NAME="${IPA_NAME:-${APP_NAME}-dev-unsigned.ipa}"
 SHIP_BUNDLE="${SHIP_BUNDLE-}"
 INFO_PLIST="${INFO_PLIST:-$ROOT/ios/Info.plist}"
@@ -147,12 +152,31 @@ fi
 python3 "$ROOT/scripts/wasm-std.py" "$WASM_STD_DIR" ${STD_ARGS[@]+"${STD_ARGS[@]}"} \
     --stage "$APP" --engine "$STATIC_LIB" --root "$ROOT"
 
-# Ad-hoc signature only: the IPA stays re-signable by Sideloadly/AltStore.
 if nclr_uses_swift_sidebar "$MAIN_SOURCE"; then
     nclr_embed_swift_runtime "$APP" "$APP_NAME"
 fi
-codesign --force --sign - --timestamp=none "$APP/$APP_NAME"
-codesign --force --sign - --timestamp=none "$APP"
+
+# Ad-hoc by default: the IPA stays re-signable by Sideloadly/AltStore and by
+# LiveContainer, which installs guest apps unsigned. Setting CODESIGN_IDENTITY
+# produces a build signed for a registered device instead.
+SIGN_ARGS=()
+if [ -n "${ENTITLEMENTS:-}" ]; then
+    test -f "$ENTITLEMENTS"
+    SIGN_ARGS+=(--entitlements "$ENTITLEMENTS")
+fi
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    if [ -n "${PROVISIONING_PROFILE:-}" ]; then
+        test -f "$PROVISIONING_PROFILE"
+        cp "$PROVISIONING_PROFILE" "$APP/embedded.mobileprovision"
+    fi
+    codesign --force --timestamp=none --sign "$CODESIGN_IDENTITY" \
+        ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} "$APP/$APP_NAME"
+    codesign --force --timestamp=none --sign "$CODESIGN_IDENTITY" \
+        ${SIGN_ARGS[@]+"${SIGN_ARGS[@]}"} "$APP"
+else
+    codesign --force --sign - --timestamp=none "$APP/$APP_NAME"
+    codesign --force --sign - --timestamp=none "$APP"
+fi
 
 mkdir -p "$OUT/Payload"
 cp -R "$APP" "$OUT/Payload/"

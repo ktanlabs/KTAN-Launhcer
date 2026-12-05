@@ -9,7 +9,7 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$HORIZON_DIR/target}"
 PROFILE="${PROFILE:-fast}"
 MAIN_SOURCE="$ROOT/ios/main_l1.m"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
-IPA_NAME="${IPA_NAME:-NCLR-unsigned.ipa}"
+IPA_NAME="${IPA_NAME:-KtanLauncher-unsigned.ipa}"
 DIST_DIR="${DIST_DIR:-$ROOT/dist}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/build-nclr}"
 
@@ -34,7 +34,7 @@ MAIN_SOURCE="$MAIN_SOURCE" \
 INFO_PLIST="$ROOT/ios/Info-launcher.plist" \
 RESOURCE_DIR="" \
 SHIP_BUNDLE="" \
-APP_NAME=NCLR \
+APP_NAME=KtanLauncher \
 IPA_NAME="$IPA_NAME" \
 BUILD_NUMBER="$BUILD_NUMBER" \
 BUILD_DIR="$BUILD_DIR" \

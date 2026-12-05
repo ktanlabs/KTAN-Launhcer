@@ -58,3 +58,13 @@ Last reviewed 2026-12-01
 - 启动器首次打开会生成 `Documents/account-settings.json`，可通过 iOS「文件 → 我的 iPhone／iPad → NCLR」访问。默认值是 `{"必须使用正版账户": true}`。调试时将 JSON 布尔值改为 `false`，再回到账号页或重启启动器。缺失或无效的设置使用默认规则。
 - 默认规则要求有有效的 Microsoft 正版会话，才能添加或切换离线及第三方账号，也会在启动游戏前检查。第三方支持 HTTPS Yggdrasil API 地址及多角色选择。访问令牌保存在 Keychain，联机握手使用该账号自己的认证服务。
 - 创建离线账号时可导入 64×64 或 64×32 PNG。登录表单和设置浮窗的内容使用 SwiftUI。创建时可以选择手臂模型和设置披风。未选择皮肤时自动显示史蒂夫，头像与角色使用像素采样。账号详情可换皮肤、调整手臂模型、设置披风和恢复默认。游戏大厅预览与引擎启动使用同一皮肤。默认皮肤为用户提供的原始 PNG，打包时保留原始字节。
+
+## 品牌与发行
+
+- 对外名称为 **Ktan Launcher**，发行者为 **Ktan Labs**，bundle id 为 `dev.ktanlabs.ktanlauncher`，可执行文件与 `.app` 为 `KtanLauncher`，默认 IPA 为 `KtanLauncher-unsigned.ipa`。启动器首页眉标与关于页文案同步更新，`ios/NCLRLocalization.m` 提供 English/Türkçe 文案。
+- 依据 LGPL-3.0 第 5 条，`NOTICE` 记录上游 NCLR（作者 ZRXMAXLNX、可心）与 Horizon 的版权、本版本的改动清单，并说明内部标识符（`NCLR` 前缀、`nclr` URL scheme、`NCLR*` 偏好键）保留原名。
+- 启动诊断：`NCLRInstallCrashHandlers` 改为 `sigaltstack` + `sigaction(SA_ONSTACK | SA_SIGINFO | SA_RESETHAND)`，信号处理器只用 `open`/`write` 写入 `Documents/nclr-startup.log`，记录信号号、`si_code`、故障地址与 PC/LR/SP/FP。先前的 `backtrace()` 在信号上下文里可能死锁，导致崩溃完全没有记录。
+- `NCLRLogEnvironment` 在启动时写入实际 bundle、主线程栈大小与设备内存；被 LiveContainer 等宿主以 guest 方式启动时，宿主决定 Info.plist、主线程栈与内存额度，应用自身的 `-stack_size` 不生效，日志会明确指出。
+- `launchTapped` 在进入引擎前释放 `NSURLCache` 并调用 `malloc_zone_pressure_relief`，并在引擎调用前后写入阶段日志。
+- `patches/ios-stderr-log.patch`：iOS 上引擎每一行日志都复制到 stderr，也就是未缓冲的 `Documents/engine.log`，进程被系统终止时仍能看到最后一步。
+- `ios/build.sh` 支持 `CODESIGN_IDENTITY`、`PROVISIONING_PROFILE`、`ENTITLEMENTS` 做设备签名；未设置时保持 ad-hoc 签名，供 Sideloadly、AltStore 与 LiveContainer 重新签名。CI 在设置 `SIGNING_CERTIFICATE_P12`、`SIGNING_CERTIFICATE_PASSWORD`、`PROVISIONING_PROFILE_BASE64` 时额外产出已签名 IPA。

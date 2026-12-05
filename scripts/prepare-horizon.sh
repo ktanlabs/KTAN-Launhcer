@@ -136,6 +136,18 @@ else
     exit 1
 fi
 
+# Every engine line also reaches stderr on iOS, which the shell redirects to
+# Documents/engine.log: an unbuffered file that survives a kill the log writer
+# never flushed. Without it a startup that dies leaves four lines and no clue.
+if apply_horizon_patch --check "$ROOT/patches/ios-stderr-log.patch"; then
+    apply_horizon_patch "$ROOT/patches/ios-stderr-log.patch"
+elif apply_horizon_patch --reverse --check "$ROOT/patches/ios-stderr-log.patch"; then
+    echo "ios-stderr-log already applied"
+else
+    echo "ios-stderr-log does not apply to $PIN" >&2
+    exit 1
+fi
+
 for index in "${!touch_patches[@]}"; do
     patch="${touch_patches[index]}"
     if apply_horizon_patch --check "$ROOT/patches/$patch.patch"; then

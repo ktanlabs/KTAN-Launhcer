@@ -1,6 +1,6 @@
 # WASM standard library members
 
-The full launcher packages this directory as `NCLR.app/horizon-wasm-std/`.
+The full launcher packages this directory as `KtanLauncher.app/horizon-wasm-std/`.
 `manifest.json` records the exact member names, sizes, SHA-256 values, compiler,
 SDK and build policy. The loader sorts candidates by path, validates their bytes,
 deduplicates identical members and tries each candidate against a complete Mod
@@ -46,6 +46,6 @@ The game writes discovery paths, file errors, hashes and candidate selection to
 written to `Documents/nclr-wasm-refusals.txt` for the Mods page.
 
 After building the host verifier, run `python3 scripts/test-wasm-std.py`.
-Use `--ipa /path/to/NCLR.ipa` to include final archive deletion and corruption
+Use `--ipa /path/to/KtanLauncher.ipa` to include final archive deletion and corruption
 cases. These checks exercise production linking and initialization on the host.
 Actual device startup, Mod controls and gameplay require device acceptance.

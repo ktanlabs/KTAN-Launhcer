@@ -1,6 +1,6 @@
-# TouchController for NCLR
+# TouchController for Ktan Launcher
 
-[TouchController](https://github.com/TouchController/TouchController) 的触控系统移植成 NCLR 的 `.hmod`（LGPL-3.0-or-later，与上游一致）。
+[TouchController](https://github.com/TouchController/TouchController) 的触控系统移植成 Ktan Launcher 的 `.hmod`（LGPL-3.0-or-later，与上游一致）。
 
 上游是 Java 版模组（Fabric/NeoForge/Forge，依赖 Combine 与 Jetpack Compose），Horizon 是 Rust 引擎，所以这里是**按功能重写**：控件、手势、图层、预设、贴图与游戏内设置界面都重做在模组 API 上。
 
