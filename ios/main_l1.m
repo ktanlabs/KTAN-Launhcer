@@ -151,8 +151,9 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
         if (NCLRSavedStackPointer != NULL) {
             __asm__ volatile("mov sp, %0" :: "r"(NCLRSavedStackPointer) : "memory");
         }
-        fprintf(stderr, "NCLR: engine threw %s: %s\n",
-                exception.name.UTF8String, exception.reason.UTF8String);
+        const char *excName = exception.name.UTF8String ?: "(nil)";
+        const char *excReason = exception.reason.UTF8String ?: "(nil)";
+        fprintf(stderr, "NCLR: engine threw %s: %s\n", excName, excReason);
         fflush(stderr);
         NCLRLog(@"engine exception: %@: %@", exception.name, exception.reason);
         NCLRSavedStackPointer = NULL;
