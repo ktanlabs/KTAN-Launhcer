@@ -42,6 +42,12 @@ nclr_uses_touchpad_layout() {
     grep -Eq '^[[:space:]]*#[[:space:]]*import[[:space:]]*[<"]NCLRTouchpad[.]h[>"]' "$1"
 }
 
+nclr_uses_localization() {
+    grep -Eq '^[[:space:]]*#[[:space:]]*import[[:space:]]*[<"]NCLRLocalization[.]h[>"]' "$1" ||
+        grep -Fq 'NCLRLocalization.h' "$ROOT/ios/NCLRTouchpad.m" ||
+        grep -Fq 'NCLRLocalization.h' "$ROOT/ios/NCLRResourceDownloader.m"
+}
+
 nclr_compile_ios_sources() {
     local source="$1"
     local objects="$2"
@@ -52,7 +58,7 @@ nclr_compile_ios_sources() {
 
     if nclr_uses_swift_sidebar "$source"; then
         # Library compilation supplies @objc symbols alongside Objective-C main.
-        local swift_sources=("$ROOT/ios/NCLRSidebar.swift")
+        local swift_sources=("$ROOT/ios/NCLRSidebar.swift" "$ROOT/ios/NCLRLocalization.swift")
         if grep -Fq '#import "NCLRAccountSheets.h"' "$source"; then
             swift_sources+=("$ROOT/ios/NCLRAccountSheets.swift")
         fi
@@ -64,6 +70,14 @@ nclr_compile_ios_sources() {
         IOS_OBJECTS+=("$objects/NCLRSidebar.o")
         # The Swift driver supplies SDK overlays and runtime compatibility libs.
         IOS_LINKER=(xcrun --sdk "$SDK_NAME" swiftc -sdk "$SDK" -target "$IOS_TARGET")
+    fi
+
+    if nclr_uses_localization "$source"; then
+        xcrun --sdk "$SDK_NAME" clang \
+            -target "$IOS_TARGET" -isysroot "$SDK" \
+            -fobjc-arc -O2 -I "$ROOT/ios" \
+            -c "$ROOT/ios/NCLRLocalization.m" -o "$objects/NCLRLocalization.o"
+        IOS_OBJECTS+=("$objects/NCLRLocalization.o")
     fi
 
     if grep -Eq '^[[:space:]]*#[[:space:]]*import[[:space:]]+"NCLRResourceDownloader[.]h"' "$source"; then

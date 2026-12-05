@@ -20,6 +20,8 @@ test -f "$MAIN_SOURCE"
 grep -q 'initWithConcurrency:concurrency' "$MAIN_SOURCE"
 grep -q 'downloadConcurrencyChanged:' "$MAIN_SOURCE"
 grep -q 'downloadSourceChanged:' "$MAIN_SOURCE"
+grep -q 'languageChanged:' "$MAIN_SOURCE"
+grep -q 'NCLRLanguageDidChangeNotification' "$MAIN_SOURCE"
 
 if nclr_uses_swift_sidebar "$MAIN_SOURCE"; then
     test -s "$ROOT/ios/NCLRSidebar.swift"
@@ -28,6 +30,11 @@ if nclr_uses_swift_sidebar "$MAIN_SOURCE"; then
     grep -Eq '^[[:space:]]*import[[:space:]]+SwiftUI([[:space:]]|$)' "$ROOT/ios/NCLRSidebar.swift"
     grep -Eq '@interface[[:space:]]+NCLRSidebarController([[:space:]:]|$)' "$ROOT/ios/NCLRSidebar.h"
     grep -Eq '@objc\(NCLRSidebarController\)' "$ROOT/ios/NCLRSidebar.swift"
+    test -s "$ROOT/ios/NCLRLocalization.swift"
+    test -s "$ROOT/ios/NCLRLocalization.m"
+    test -s "$ROOT/ios/NCLRLocalization.h"
+    grep -Fq '#import "NCLRLocalization.h"' "$MAIN_SOURCE"
+    grep -Fq 'NCLRLanguageModeTurkish' "$ROOT/ios/NCLRLocalization.h"
 fi
 
 if nclr_uses_touchpad_layout "$MAIN_SOURCE"; then

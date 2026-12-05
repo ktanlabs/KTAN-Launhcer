@@ -75,8 +75,8 @@ private struct NCLRSidebarPalette {
 }
 
 private struct NCLRSidebarAccount: Equatable {
-    var name = "未登录"
-    var detail = "Microsoft 账号"
+    var name = NCLRLocalization.string("未登录")
+    var detail = NCLRLocalization.string("Microsoft 账号")
     var avatarImage: UIImage?
 }
 
@@ -100,17 +100,24 @@ private struct NCLRSidebarView: View {
     let palette: NCLRSidebarPalette
     let selectionHandler: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(NCLRLocalization.defaultsKey) private var languageMode = 0
 
-    private let items = [
-        (title: "游戏", symbol: "cube.fill"),
-        (title: "版本", symbol: "square.stack.3d.up.fill"),
-        (title: "模组", symbol: "shippingbox.fill"),
-        (title: "光影", symbol: "sun.max.fill"),
-        (title: "资源包", symbol: "square.grid.2x2.fill"),
-        (title: "触控", symbol: "pointer.arrow.ipad"),
-        (title: "设置", symbol: "gearshape.fill")
-    ]
+    private var items: [(title: String, symbol: String)] {
+        [
+            (title: L("游戏"), symbol: "cube.fill"),
+            (title: L("版本"), symbol: "square.stack.3d.up.fill"),
+            (title: L("模组"), symbol: "shippingbox.fill"),
+            (title: L("光影"), symbol: "sun.max.fill"),
+            (title: L("资源包"), symbol: "square.grid.2x2.fill"),
+            (title: L("触控"), symbol: "pointer.arrow.ipad"),
+            (title: L("设置"), symbol: "gearshape.fill")
+        ]
+    }
     private var accountPage: Int { items.count }
+
+    private func L(_ source: String) -> String {
+        NCLRLocalization.string(source, mode: languageMode)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -245,7 +252,7 @@ private struct NCLRSidebarView: View {
                     if let image = state.account.avatarImage {
                         Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
                     } else {
-                        Text(state.account.name == "未登录" ? "N" : String(state.account.name.prefix(1)))
+                        Text(state.account.name == L("未登录") ? "N" : String(state.account.name.prefix(1)))
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(palette.accent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -279,7 +286,7 @@ private struct NCLRSidebarView: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("\(state.account.name)，\(state.account.detail)")
-        .accessibilityHint("管理账号")
+        .accessibilityHint(L("管理账号"))
         .accessibilityAddTraits(state.selectedPage == accountPage ? .isSelected : [])
         .accessibilityIdentifier("nclr.sidebar.account")
     }

@@ -86,6 +86,7 @@ bash mods/touch-controller/build.sh                                 # 产出 tou
 ## 功能
 
 - iOS 15 及以上，arm64，横屏
+- 界面语言支持跟随系统、中文、English 与 Türkçe，可在「设置 → 语言」切换
 - Microsoft 与 Minecraft 官方账号登录
 - Mojang 官方版本清单与运行资源准备
 - 版本、模组、光影与资源包管理

@@ -1,4 +1,5 @@
 #import "NCLRTouchpad.h"
+#import "NCLRLocalization.h"
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <QuartzCore/QuartzCore.h>
@@ -31,7 +32,7 @@ static NSArray<NSString *> *NCLRTouchpadScenes(void) {
 }
 
 NSArray<NSString *> *NCLRTouchpadSceneTitles(void) {
-    return @[@"游戏内", @"背包", @"暂停菜单", @"聊天界面"];
+    return @[NCLRL(@"游戏内"), NCLRL(@"背包"), NCLRL(@"暂停菜单"), NCLRL(@"聊天界面")];
 }
 
 NSArray<NSString *> *NCLRTouchpadSceneIdentifiers(void) {
@@ -293,7 +294,7 @@ static BOOL NCLRTouchpadCheckPath(NSString *path, NSFileAttributeType type, NSEr
     NSError *readError = nil;
     NSDictionary *attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:&readError];
     if ([attributes[NSFileType] isEqualToString:type]) return YES;
-    if (error) *error = readError ?: NCLRTouchpadError(@"触控板文件路径无效。");
+    if (error) *error = readError ?: NCLRTouchpadError(NCLRL(@"触控板文件路径无效。"));
     return NO;
 }
 
@@ -320,12 +321,12 @@ static NSData *NCLRTouchpadReadImage(NSURL *url, NSError **error) {
     NSNumber *size = nil;
     if (![url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:error]) return nil;
     if (!regular.boolValue) {
-        if (error) *error = NCLRTouchpadError(@"请选择图像文件。");
+        if (error) *error = NCLRTouchpadError(NCLRL(@"请选择图像文件。"));
         return nil;
     }
     if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:error]) return nil;
     if (size.unsignedLongLongValue > NCLRTouchpadMaxPNGBytes) {
-        if (error) *error = NCLRTouchpadError(@"图像文件不能超过 20 MB。");
+        if (error) *error = NCLRTouchpadError(NCLRL(@"图像文件不能超过 20 MB。"));
         return nil;
     }
     return [NSData dataWithContentsOfURL:url options:0 error:error];
@@ -388,7 +389,7 @@ static NSData *NCLRTouchpadReadImage(NSURL *url, NSError **error) {
     NSData *data = [NSData dataWithContentsOfFile:self.profilePath options:0 error:&error];
     id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
     if (![json isKindOfClass:NSDictionary.class] || NCLRTouchpadNumber(json[@"version"], 0) != 1) {
-        self.loadError = error ?: NCLRTouchpadError(@"无法读取此版本的触控板配置。");
+        self.loadError = error ?: NCLRTouchpadError(NCLRL(@"无法读取此版本的触控板配置。"));
         return;
     }
     _movement = [json[@"movement"] isEqual:@"joystick"] ? @"joystick" : @"dpad";
@@ -728,9 +729,9 @@ static void NCLRTouchpadDrawMovement(CGRect rect, BOOL joystick, CGFloat alpha) 
 }
 
 static NSString *NCLRTouchpadRecordLabel(NSString *scene, NCLRTouchpadRecord *record) {
-    if (record[@"key"]) return record[@"label"] ?: [record[@"keys"] componentsJoinedByString:@" + "] ?: record[@"key"];
+    if (record[@"key"]) return NCLRL(record[@"label"] ?: [record[@"keys"] componentsJoinedByString:@" + "] ?: record[@"key"]);
     const NCLRTouchpadControl *control = NCLRTouchpadFindControl(scene, record[@"id"]);
-    return control ? control->label : nil;
+    return control ? NCLRL(control->label) : nil;
 }
 
 static void NCLRTouchpadDrawLabel(NSString *label, CGRect bounds, BOOL overArt, CGFloat alpha) {
@@ -872,7 +873,7 @@ static void NCLRTouchpadDrawLabel(NSString *label, CGRect bounds, BOOL overArt, 
                                     control->symbol, alpha);
             } else {
                 NCLRTouchpadDrawPanel(rect, NO, alpha);
-                NCLRTouchpadDrawLabel(control->label, rect, YES, alpha);
+                NCLRTouchpadDrawLabel(NCLRL(control->label), rect, YES, alpha);
             }
         } else {
             NSString *name = record[@"background"];
@@ -913,7 +914,7 @@ UIView *NCLRTouchpadPreview(NCLRTouchpadProfile *profile, NSUInteger sceneIndex)
     canvas.userInteractionEnabled = NO;
     canvas.accessibilityElementsHidden = NO;
     canvas.isAccessibilityElement = YES;
-    canvas.accessibilityLabel = [NCLRTouchpadSceneTitles()[sceneIndex] stringByAppendingString:@"触控布局预览"];
+    canvas.accessibilityLabel = [NCLRTouchpadSceneTitles()[sceneIndex] stringByAppendingString:NCLRL(@"触控布局预览")];
     canvas.accessibilityTraits = UIAccessibilityTraitImage;
     return canvas;
 }
@@ -996,12 +997,12 @@ static NSString *NCLRKeyAlias(NSString *value) {
 static NSString *NCLRTouchpadKeyTitle(NSString *value) {
     NSString *key = value.lowercaseString;
     NSDictionary<NSString *, NSString *> *names = @{
-        @"mouseleft": @"鼠标左键", @"mousemiddle": @"鼠标中键", @"mouseright": @"鼠标右键", @"keyboard": @"系统键盘",
-        @"ctrl": @"左 Ctrl", @"left.control": @"左 Ctrl", @"right.control": @"右 Ctrl",
-        @"shift": @"左 Shift", @"left.shift": @"左 Shift", @"right.shift": @"右 Shift",
-        @"alt": @"左 Alt", @"left.alt": @"左 Alt", @"right.alt": @"右 Alt",
-        @"left.win": @"左 Win", @"right.win": @"右 Win",
-        @"arrowup": @"上方向键", @"arrowdown": @"下方向键", @"arrowleft": @"左方向键", @"arrowright": @"右方向键",
+        @"mouseleft": NCLRL(@"鼠标左键"), @"mousemiddle": NCLRL(@"鼠标中键"), @"mouseright": NCLRL(@"鼠标右键"), @"keyboard": NCLRL(@"系统键盘"),
+        @"ctrl": NCLRL(@"左 Ctrl"), @"left.control": NCLRL(@"左 Ctrl"), @"right.control": NCLRL(@"右 Ctrl"),
+        @"shift": NCLRL(@"左 Shift"), @"left.shift": NCLRL(@"左 Shift"), @"right.shift": NCLRL(@"右 Shift"),
+        @"alt": NCLRL(@"左 Alt"), @"left.alt": NCLRL(@"左 Alt"), @"right.alt": NCLRL(@"右 Alt"),
+        @"left.win": NCLRL(@"左 Win"), @"right.win": NCLRL(@"右 Win"),
+        @"arrowup": NCLRL(@"上方向键"), @"arrowdown": NCLRL(@"下方向键"), @"arrowleft": NCLRL(@"左方向键"), @"arrowright": NCLRL(@"右方向键"),
     };
     if (names[key]) return names[key];
     const NCLRKeycap *groups[] = {NCLRMainKeycaps, NCLRFullKeycaps};
@@ -1011,7 +1012,7 @@ static NSString *NCLRTouchpadKeyTitle(NSString *value) {
         for (NSUInteger index = 0; index < counts[group]; index++) {
             NCLRKeycap cap = groups[group][index];
             if (![NCLRKeycapValue(cap).lowercaseString isEqualToString:key]) continue;
-            return [key hasPrefix:@"keypad."] ? [@"小键盘 " stringByAppendingString:cap.title] : cap.title;
+            return [key hasPrefix:@"keypad."] ? [NCLRL(@"小键盘 ") stringByAppendingString:cap.title] : cap.title;
         }
     }
     return value;
@@ -1074,14 +1075,14 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     self.selectedKeys = [initialKeys mutableCopy];
 
     UILabel *title = [[UILabel alloc] init];
-    title.text = @"选择键值";
+    title.text = NCLRL(@"选择键值");
     title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2];
     title.adjustsFontForContentSizeCategory = YES;
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
 
-    UISegmentedControl *layout = [[UISegmentedControl alloc] initWithItems:@[@"75%", @"全尺寸"]];
+    UISegmentedControl *layout = [[UISegmentedControl alloc] initWithItems:@[@"75%", NCLRL(@"全尺寸")]];
     layout.selectedSegmentIndex = 0;
-    layout.accessibilityLabel = @"键盘配列";
+    layout.accessibilityLabel = NCLRL(@"键盘配列");
     layout.accessibilityIdentifier = @"nclr.touchpad.key-layout";
     [layout addTarget:self action:@selector(layoutChanged:) forControlEvents:UIControlEventValueChanged];
     [layout.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
@@ -1089,19 +1090,19 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
 
     UIButton *cancel = [UIButton buttonWithType:UIButtonTypeSystem];
     cancel.configuration = [UIButtonConfiguration tintedButtonConfiguration];
-    [cancel setTitle:@"取消" forState:UIControlStateNormal];
+    [cancel setTitle:NCLRL(@"取消") forState:UIControlStateNormal];
     [cancel.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [cancel addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
 
     UILabel *combinationTitle = [[UILabel alloc] init];
-    combinationTitle.text = @"组合键";
+    combinationTitle.text = NCLRL(@"组合键");
     combinationTitle.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
     combinationTitle.adjustsFontForContentSizeCategory = YES;
     combinationTitle.isAccessibilityElement = NO;
     UISwitch *combination = [[UISwitch alloc] init];
     combination.on = self.combinationEnabled;
     combination.onTintColor = self.accentColor;
-    combination.accessibilityLabel = @"组合键";
+    combination.accessibilityLabel = NCLRL(@"组合键");
     combination.accessibilityIdentifier = @"nclr.touchpad.key-combination";
     [combination addTarget:self action:@selector(combinationChanged:) forControlEvents:UIControlEventValueChanged];
     UIStackView *combinationRow = [[UIStackView alloc] initWithArrangedSubviews:@[combinationTitle, combination]];
@@ -1111,7 +1112,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
 
     self.done = [UIButton buttonWithType:UIButtonTypeSystem];
     UIButtonConfiguration *doneStyle = [UIButtonConfiguration filledButtonConfiguration];
-    doneStyle.title = @"完成";
+    doneStyle.title = NCLRL(@"完成");
     self.done.configuration = doneStyle;
     self.done.accessibilityIdentifier = @"nclr.touchpad.key-done";
     [self.done.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
@@ -1147,7 +1148,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     self.selectedKeysLabel.adjustsFontForContentSizeCategory = YES;
     self.selectedKeysLabel.textColor = UIColor.secondaryLabelColor;
     self.selectedKeysLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    self.selectedKeysLabel.accessibilityLabel = @"已选按键";
+    self.selectedKeysLabel.accessibilityLabel = NCLRL(@"已选按键");
     UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:
         @[header, self.selectedKeysLabel, self.keyboard, footer]];
     body.axis = UILayoutConstraintAxisVertical;
@@ -1277,7 +1278,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     self.done.enabled = self.selectedKeys.count != 0;
     self.selectedKeysLabel.hidden = !self.combinationEnabled;
     self.selectedKeysLabel.text = self.selectedKeys.count ? NCLRTouchpadKeysTitle(self.selectedKeys)
-                                                          : @"点选要一起触发的按键";
+                                                          : NCLRL(@"点选要一起触发的按键");
     self.selectedKeysLabel.accessibilityValue = self.selectedKeysLabel.text;
     for (UIButton *button in self.keycaps) [self styleSelectionForButton:button];
     for (UIButton *button in self.otherKeys) [self styleSelectionForButton:button];
@@ -1371,10 +1372,10 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
 
-    UILabel *title = [self label:@"编辑布局" style:UIFontTextStyleTitle2];
+    UILabel *title = [self label:NCLRL(@"编辑布局") style:UIFontTextStyleTitle2];
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
-    UIButton *cancel = [self button:@"取消" action:@selector(cancel) primary:NO];
-    UIButton *save = [self button:@"保存" action:@selector(save) primary:YES];
+    UIButton *cancel = [self button:NCLRL(@"取消") action:@selector(cancel) primary:NO];
+    UIButton *save = [self button:NCLRL(@"保存") action:@selector(save) primary:YES];
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, cancel, save]];
     header.translatesAutoresizingMaskIntoConstraints = NO;
     header.alignment = UIStackViewAlignmentCenter;
@@ -1385,7 +1386,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     [cancel.widthAnchor constraintGreaterThanOrEqualToConstant:60].active = YES;
     [save.widthAnchor constraintGreaterThanOrEqualToConstant:60].active = YES;
 
-    UISegmentedControl *scenes = [self segments:NCLRTouchpadSceneTitles() label:@"所在场景"
+    UISegmentedControl *scenes = [self segments:NCLRTouchpadSceneTitles() label:NCLRL(@"所在场景")
                                           action:@selector(sceneChanged:)];
     scenes.selectedSegmentIndex = 0;
     self.canvas = [[NCLRTouchpadCanvas alloc] initWithProfile:self.profile];
@@ -1413,8 +1414,8 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     [tap requireGestureRecognizerToFail:press];
     [self.canvas addGestureRecognizer:press];
 
-    UIButton *add = [self button:@"添加按键" action:@selector(addButton) primary:NO];
-    UIButton *reset = [self button:@"恢复默认" action:@selector(confirmReset) primary:NO];
+    UIButton *add = [self button:NCLRL(@"添加按键") action:@selector(addButton) primary:NO];
+    UIButton *reset = [self button:NCLRL(@"恢复默认") action:@selector(confirmReset) primary:NO];
     UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[add, reset]];
     actions.spacing = 8;
     actions.distribution = UIStackViewDistributionFillEqually;
@@ -1485,21 +1486,21 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     NSUInteger scene = [NCLRTouchpadScenes() indexOfObject:self.scene];
     NSString *title = NCLRTouchpadSceneTitles()[scene];
     UIView *empty = [self column:@[
-        [self label:@"这个菜单没有可显示的按键" style:UIFontTextStyleHeadline],
-        [self label:[NSString stringWithFormat:@"%@布局已清除。之后再进入此菜单不会自动补回按键。", title]
+        [self label:NCLRL(@"这个菜单没有可显示的按键") style:UIFontTextStyleHeadline],
+        [self label:[NSString stringWithFormat:NCLRL(@"%@布局已清除。之后再进入此菜单不会自动补回按键。"), title]
              style:UIFontTextStyleFootnote],
     ] spacing:4];
     empty.isAccessibilityElement = YES;
-    empty.accessibilityLabel = [NSString stringWithFormat:@"%@没有按键", title];
+    empty.accessibilityLabel = [NSString stringWithFormat:NCLRL(@"%@没有按键"), title];
     [self.inspector addArrangedSubview:empty];
 }
 
 - (UILabel *)menuDescription {
     UILabel *label = [self label:
-        @"官方 Esc：启动器与游戏共用同一套 15×15 普通/按下图。可拖动、缩放和调透明度；删除后此菜单保持没有触控 Esc。"
+        NCLRL(@"官方 Esc：启动器与游戏共用同一套 15×15 普通/按下图。可拖动、缩放和调透明度；删除后此菜单保持没有触控 Esc。")
         style:UIFontTextStyleCaption1];
     label.textColor = UIColor.secondaryLabelColor;
-    label.accessibilityLabel = @"官方 Esc 说明";
+    label.accessibilityLabel = NCLRL(@"官方 Esc 说明");
     return label;
 }
 
@@ -1602,7 +1603,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
 
 - (NSString *)titleForRecord:(NCLRTouchpadRecord *)record {
     if ([record[@"id"] isEqualToString:@"move"]) {
-        return [self.profile.movement isEqualToString:@"joystick"] ? @"摇杆" : @"十字键";
+        return [self.profile.movement isEqualToString:@"joystick"] ? NCLRL(@"摇杆") : NCLRL(@"十字键");
     }
     return NCLRTouchpadRecordLabel(self.scene, record);
 }
@@ -1617,7 +1618,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
         action.state = [identifier isEqualToString:self.selectedIdentifier] ? UIMenuElementStateOn : UIMenuElementStateOff;
         [actions addObject:action];
     }
-    return [UIMenu menuWithTitle:@"选择按键" children:actions];
+    return [UIMenu menuWithTitle:NCLRL(@"选择按键") children:actions];
 }
 
 - (UISlider *)geometrySlider:(NSString *)title min:(CGFloat)minimum max:(CGFloat)maximum {
@@ -1641,16 +1642,16 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
 }
 
 - (UIStackView *)opacityRow {
-    UISlider *slider = [self geometrySlider:@"不透明度" min:NCLRTouchpadMinimumOpacity max:1.0];
+    UISlider *slider = [self geometrySlider:NCLRL(@"不透明度") min:NCLRTouchpadMinimumOpacity max:1.0];
     slider.accessibilityIdentifier = @"nclr.touchpad.control-opacity";
     slider.accessibilityValue = @"100%";
     [slider removeTarget:self action:@selector(geometryChanged:) forControlEvents:UIControlEventValueChanged];
     [slider addTarget:self action:@selector(opacityChanged:) forControlEvents:UIControlEventValueChanged];
     UILabel *value = [self label:@"100%" style:UIFontTextStyleFootnote];
     value.textAlignment = NSTextAlignmentRight;
-    value.accessibilityLabel = @"不透明度百分比";
+    value.accessibilityLabel = NCLRL(@"不透明度百分比");
     [value.widthAnchor constraintGreaterThanOrEqualToConstant:42].active = YES;
-    UILabel *title = [self label:@"不透明度" style:UIFontTextStyleFootnote];
+    UILabel *title = [self label:NCLRL(@"不透明度") style:UIFontTextStyleFootnote];
     title.isAccessibilityElement = NO;
     UIStackView *sliderRow = [[UIStackView alloc] initWithArrangedSubviews:@[slider, value]];
     sliderRow.alignment = UIStackViewAlignmentCenter;
@@ -1687,41 +1688,41 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     UIButton *selection = [self button:[self titleForRecord:record] action:nil primary:NO];
     selection.menu = [self recordMenu];
     selection.showsMenuAsPrimaryAction = YES;
-    selection.accessibilityLabel = @"选择按键";
+    selection.accessibilityLabel = NCLRL(@"选择按键");
     selection.accessibilityValue = [self titleForRecord:record];
     [self.inspector addArrangedSubview:selection];
     if (NCLRTouchpadMenuEscape(record[@"id"])) {
         [self.inspector addArrangedSubview:[self menuDescription]];
     }
-    [self addSwitch:@"在键鼠模式下仍然显示" on:[record[NCLRShowInKeyboardMouseMode] boolValue]
+    [self addSwitch:NCLRL(@"在键鼠模式下仍然显示") on:[record[NCLRShowInKeyboardMouseMode] boolValue]
              action:@selector(keyboardMouseVisibilityChanged:)];
     if ([record[@"id"] isEqualToString:@"sprint"]) {
-        UISegmentedControl *trigger = [self segments:@[@"按住", @"点按"] label:@"疾跑触发模式"
+        UISegmentedControl *trigger = [self segments:@[NCLRL(@"按住"), NCLRL(@"点按")] label:NCLRL(@"疾跑触发模式")
                                               action:@selector(sprintTriggerChanged:)];
         trigger.selectedSegmentIndex = [record[@"trigger"] isEqualToString:@"hold"] ? 0 : 1;
         [self.inspector addArrangedSubview:[self column:@[
-            [self label:@"触发模式" style:UIFontTextStyleFootnote], trigger
+            [self label:NCLRL(@"触发模式") style:UIFontTextStyleFootnote], trigger
         ] spacing:3]];
     }
     if (record[@"key"]) {
         NSString *keyTitle = NCLRTouchpadKeysTitle(record[@"keys"] ?: @[record[@"key"]]);
         UIButton *key = [self button:keyTitle action:@selector(chooseKeyValue) primary:NO];
-        key.accessibilityLabel = @"对应键值";
+        key.accessibilityLabel = NCLRL(@"对应键值");
         key.accessibilityValue = keyTitle;
-        [self.inspector addArrangedSubview:[self column:@[[self label:@"对应键值" style:UIFontTextStyleFootnote], key] spacing:3]];
+        [self.inspector addArrangedSubview:[self column:@[[self label:NCLRL(@"对应键值") style:UIFontTextStyleFootnote], key] spacing:3]];
     }
 
-    self.xSlider = [self geometrySlider:@"水平位置" min:0 max:1];
-    self.ySlider = [self geometrySlider:@"垂直位置" min:0 max:1];
+    self.xSlider = [self geometrySlider:NCLRL(@"水平位置") min:0 max:1];
+    self.ySlider = [self geometrySlider:NCLRL(@"垂直位置") min:0 max:1];
     BOOL freeAspect = record[@"key"] && !record[@"background"];
-    self.sizeSlider = [self geometrySlider:freeAspect ? @"高度" : @"大小"
+    self.sizeSlider = [self geometrySlider:freeAspect ? NCLRL(@"高度") : NCLRL(@"大小")
                                        min:NCLRTouchpadMinSize max:NCLRTouchpadMaxSize];
     self.widthSlider = nil;
     [self.inspector addArrangedSubview:[self geometryRow:self.xSlider]];
     [self.inspector addArrangedSubview:[self geometryRow:self.ySlider]];
     [self.inspector addArrangedSubview:[self geometryRow:self.sizeSlider]];
     if (freeAspect) {
-        self.widthSlider = [self geometrySlider:@"宽度" min:NCLRTouchpadMinSize max:NCLRTouchpadMaxSize];
+        self.widthSlider = [self geometrySlider:NCLRL(@"宽度") min:NCLRTouchpadMinSize max:NCLRTouchpadMaxSize];
         [self.inspector addArrangedSubview:[self geometryRow:self.widthSlider]];
     }
     [self syncGeometryControls];
@@ -1808,40 +1809,40 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
 }
 
 - (void)addButtonProperties:(NCLRTouchpadRecord *)record {
-    UILabel *nameTitle = [self label:@"显示名称" style:UIFontTextStyleFootnote];
+    UILabel *nameTitle = [self label:NCLRL(@"显示名称") style:UIFontTextStyleFootnote];
     nameTitle.isAccessibilityElement = NO;
     UITextField *name = [[UITextField alloc] init];
     name.borderStyle = UITextBorderStyleRoundedRect;
     name.text = record[@"label"];
     name.placeholder = NCLRTouchpadKeysTitle(record[@"keys"] ?: @[record[@"key"]]);
-    name.accessibilityLabel = @"显示名称";
+    name.accessibilityLabel = NCLRL(@"显示名称");
     name.returnKeyType = UIReturnKeyDone;
     name.delegate = self;
     [name.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [name addTarget:self action:@selector(labelChanged:) forControlEvents:UIControlEventEditingChanged];
     [self.inspector addArrangedSubview:[self column:@[nameTitle, name] spacing:3]];
 
-    UIButton *background = [self button:record[@"background"] ? @"更换图片" : @"上传图片"
+    UIButton *background = [self button:record[@"background"] ? NCLRL(@"更换图片") : NCLRL(@"上传图片")
                                   action:@selector(chooseImage) primary:NO];
     NSMutableArray *backgroundOptions = [NSMutableArray arrayWithObject:background];
     if (record[@"background"]) {
-        [backgroundOptions addObject:[self button:@"用默认背景" action:@selector(useDefaultBackground) primary:NO]];
+        [backgroundOptions addObject:[self button:NCLRL(@"用默认背景") action:@selector(useDefaultBackground) primary:NO]];
     }
     UIStackView *backgroundActions = [[UIStackView alloc] initWithArrangedSubviews:backgroundOptions];
     backgroundActions.distribution = UIStackViewDistributionFillEqually;
     backgroundActions.spacing = 8;
-    [self.inspector addArrangedSubview:[self column:@[[self label:@"按键背景" style:UIFontTextStyleFootnote], backgroundActions] spacing:3]];
+    [self.inspector addArrangedSubview:[self column:@[[self label:NCLRL(@"按键背景") style:UIFontTextStyleFootnote], backgroundActions] spacing:3]];
 
-    UISegmentedControl *trigger = [self segments:@[@"单击", @"按住", @"连点"] label:@"触发模式"
+    UISegmentedControl *trigger = [self segments:@[NCLRL(@"单击"), NCLRL(@"按住"), NCLRL(@"连点")] label:NCLRL(@"触发模式")
                                             action:@selector(triggerChanged:)];
     NSInteger index = [@[@"tap", @"hold", @"repeat"] indexOfObject:record[@"trigger"] ?: @"hold"];
     trigger.selectedSegmentIndex = index == NSNotFound ? 1 : index;
-    [self.inspector addArrangedSubview:[self column:@[[self label:@"触发模式" style:UIFontTextStyleFootnote], trigger] spacing:3]];
+    [self.inspector addArrangedSubview:[self column:@[[self label:NCLRL(@"触发模式") style:UIFontTextStyleFootnote], trigger] spacing:3]];
 
     if ([self.scene isEqualToString:NCLRTouchpadWorld]) {
-        [self addSwitch:@"按住时可滑动视角" on:[record[@"swipe"] boolValue] action:@selector(swipeChanged:)];
+        [self addSwitch:NCLRL(@"按住时可滑动视角") on:[record[@"swipe"] boolValue] action:@selector(swipeChanged:)];
     }
-    UIButton *remove = [self button:@"删除按键" action:@selector(removeButton) primary:NO];
+    UIButton *remove = [self button:NCLRL(@"删除按键") action:@selector(removeButton) primary:NO];
     UIButtonConfiguration *configuration = remove.configuration;
     configuration.baseForegroundColor = UIColor.systemRedColor;
     remove.configuration = configuration;
@@ -1875,10 +1876,10 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
         NSUInteger sceneIndex = [NCLRTouchpadScenes() indexOfObject:self.scene];
         NSString *name = NCLRTouchpadSceneTitles()[sceneIndex];
         UIAlertController *notice = [UIAlertController alertControllerWithTitle:
-            [NSString stringWithFormat:@"已清除%@按键", name]
-            message:@"这个菜单会保留系统自带的关闭入口；触控 ESC 不再绘制，也不会再出现透明的点击区域。"
+            [NSString stringWithFormat:NCLRL(@"已清除%@按键"), name]
+            message:NCLRL(@"这个菜单会保留系统自带的关闭入口；触控 ESC 不再绘制，也不会再出现透明的点击区域。")
             preferredStyle:UIAlertControllerStyleAlert];
-        [notice addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [notice addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:notice animated:YES completion:nil];
     }
     // An explicit empty array must stay empty: saved menu defaults are only
@@ -1955,7 +1956,7 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
     if (thumbnail) CGImageRelease(thumbnail);
     NSData *png = image ? UIImagePNGRepresentation(image) : nil;
     if (!png) {
-        [self showError:error ?: NCLRTouchpadError(@"无法读取这张图片。")];
+        [self showError:error ?: NCLRTouchpadError(NCLRL(@"无法读取这张图片。"))];
         return;
     }
 
@@ -1995,20 +1996,20 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
 }
 
 - (void)confirmReset {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"恢复当前场景的默认布局？"
-        message:@"此场景的自定义按键和位置将被重置。" preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"恢复当前场景的默认布局？")
+        message:NCLRL(@"此场景的自定义按键和位置将被重置。") preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"恢复默认") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         [weakSelf resetCurrentScene];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)showError:(NSError *)error {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"触控布局"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"触控布局")
         message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -2027,11 +2028,11 @@ static NSString *NCLRTouchpadKeysTitle(NSArray<NSString *> *keys) {
         [self dismissViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled() completion:nil];
         return;
     }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"放弃布局更改？"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"放弃布局更改？")
         message:nil preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"继续编辑" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"继续编辑") style:UIAlertActionStyleCancel handler:nil]];
     __weak typeof(self) weakSelf = self;
-    [alert addAction:[UIAlertAction actionWithTitle:@"放弃更改" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"放弃更改") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         [weakSelf dismissViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled() completion:nil];
     }]];
     [self presentViewController:alert animated:YES completion:nil];

@@ -4,6 +4,7 @@
 #import "NCLRAccountSheets.h"
 #import "NCLRTouchpad.h"
 #import "NCLRResourceDownloader.h"
+#import "NCLRLocalization.h"
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMotion/CoreMotion.h>
 #import <CoreImage/CoreImage.h>
@@ -93,7 +94,7 @@ void NCLRAssemblyProgress(int done, int total) {
     if (total <= 0) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         NCLRResourcePreparer *preparer = NCLRResourcePreparer.shared;
-        NSString *line = [NSString stringWithFormat:@"生成资源表 %d/%d…", done, total];
+        NSString *line = [NSString stringWithFormat:NCLRL(@"生成资源表 %d/%d…"), done, total];
         preparer.lastLine = line;
         preparer.progressValue = 0.90f + 0.06f * ((float)done / (float)total);
         [[NSNotificationCenter defaultCenter] postNotificationName:NCLRPrepareProgressNotification
@@ -2787,7 +2788,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
 - (BOOL)importModAtURL:(NSURL *)url error:(NSString **)error {
     if (![url.pathExtension.lowercaseString isEqualToString:@"hmod"]) {
         if (error) {
-            *error = @"Horizon 只加载 .hmod 模组；Java .jar 需要先用 horizon-port-pack 移植。";
+            *error = NCLRL(@"Horizon 只加载 .hmod 模组；Java .jar 需要先用 horizon-port-pack 移植。");
         }
         return NO;
     }
@@ -2801,7 +2802,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
         [url stopAccessingSecurityScopedResource];
     }
     if (!ok && error) {
-        *error = copyError.localizedDescription ?: @"无法导入模组";
+        *error = copyError.localizedDescription ?: NCLRL(@"无法导入模组");
     }
     if (ok) {
         [self reloadMods];
@@ -3073,7 +3074,9 @@ static void NCLRFetchTexture(NSDictionary *entry, void (^completion)(UIImage *))
 
 static NSString *const NCLRSelectedAccountKey = @"NCLRSelectedAccount";
 static NSString *const NCLRAccountsKey = @"NCLRSavedOnlineAccounts";
-static NSString *const NCLRMicrosoftRequiredMessage = @"请先登录拥有 Minecraft: Java Edition 的 Microsoft 账号。";
+static NSString *NCLRMicrosoftRequiredMessage(void) {
+    return NCLRL(@"请先登录拥有 Minecraft: Java Edition 的 Microsoft 账号。");
+}
 
 static NSString *NCLRAccountID(NSString *type, NSString *identifier) {
     return [NSString stringWithFormat:@"%@:%@", type, identifier];
@@ -3251,7 +3254,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
 
 - (void)fail:(NSString *)message presenter:(UIViewController *)presenter completion:(NCLRAuthCompletion)completion {
     dispatch_async(dispatch_get_main_queue(), ^{
-        completion(nil, nil, message ?: @"登录失败");
+        completion(nil, nil, message ?: NCLRL(@"登录失败"));
     });
     (void)presenter;
 }
@@ -3272,7 +3275,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
             NSDictionary *json = data.length > 0
                 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
             if (![json isKindOfClass:[NSDictionary class]]) {
-                completion(nil, @"登录服务器返回了无法解析的响应");
+                completion(nil, NCLRL(@"登录服务器返回了无法解析的响应"));
                 return;
             }
             completion(json, nil);
@@ -3316,11 +3319,11 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                        presenter:(UIViewController *)presenter
                       completion:(NCLRAuthCompletion)completion {
     if (clientId.length == 0) {
-        completion(nil, nil, @"未配置 Azure Client ID");
+        completion(nil, nil, NCLRL(@"未配置 Azure Client ID"));
         return;
     }
     self.presenter = presenter;
-    [self reportProgress:0.08 status:@"正在打开 Microsoft 登录页…"];
+    [self reportProgress:0.08 status:NCLRL(@"正在打开 Microsoft 登录页…")];
     unsigned char random[48];
     arc4random_buf(random, sizeof(random));
     NSData *randomData = [NSData dataWithBytes:random length:sizeof(random)];
@@ -3373,7 +3376,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
             NSString *oauthError = query[@"error_description"] ?: query[@"error"];
             if (code.length == 0) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    completion(nil, nil, oauthError ?: @"登录页没有返回授权码");
+                    completion(nil, nil, oauthError ?: NCLRL(@"登录页没有返回授权码"));
                 });
                 return;
             }
@@ -3381,14 +3384,14 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                 @"grant_type=authorization_code&client_id=%@&code=%@&redirect_uri=%@&code_verifier=%@&scope=%@",
                 clientId, code, @"nclr%3A%2F%2Fauth", verifier,
                 @"offline_access%20XboxLive.signin"];
-            [weakSelf reportProgress:0.35 status:@"已获取授权，正在换取令牌…"];
+            [weakSelf reportProgress:0.35 status:NCLRL(@"已获取授权，正在换取令牌…")];
             [weakSelf postForm:@"https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
                         body:body
                   completion:^(NSDictionary *json, NSString *tokenError) {
                 NSString *access = NCLRString(json[@"access_token"]);
                 if (tokenError || access.length == 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        completion(nil, nil, tokenError ?: NCLRString(json[@"error_description"]) ?: @"授权码换取令牌失败");
+                        completion(nil, nil, tokenError ?: NCLRString(json[@"error_description"]) ?: NCLRL(@"授权码换取令牌失败"));
                     });
                     return;
                 }
@@ -3399,7 +3402,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     session.prefersEphemeralWebBrowserSession = NO;
     self.session = session;
     if (![session start]) {
-        completion(nil, nil, @"无法启动系统登录浏览器");
+        completion(nil, nil, NCLRL(@"无法启动系统登录浏览器"));
     }
 }
 
@@ -3407,7 +3410,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                 presenter:(UIViewController *)presenter
                completion:(NCLRAuthCompletion)completion {
     if (clientId.length == 0) {
-        completion(nil, nil, @"请先配置 Azure Client ID");
+        completion(nil, nil, NCLRL(@"请先配置 Azure Client ID"));
         return;
     }
     __weak typeof(self) weakSelf = self;
@@ -3420,7 +3423,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
        completion:^(NSDictionary *json, NSString *error) {
         if (error || json[@"error"]) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, nil, error ?: NCLRString(json[@"error_description"]) ?: @"无法开始登录");
+                completion(nil, nil, error ?: NCLRString(json[@"error_description"]) ?: NCLRL(@"无法开始登录"));
             });
             return;
         }
@@ -3431,21 +3434,21 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
         NSInteger interval = [json[@"interval"] integerValue];
         if (deviceCode.length == 0 || userCode.length == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, nil, @"设备码响应不完整");
+                completion(nil, nil, NCLRL(@"设备码响应不完整"));
             });
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             UIAlertController *alert = [UIAlertController
-                alertControllerWithTitle:@"使用 Microsoft 登录"
+                alertControllerWithTitle:NCLRL(@"使用 Microsoft 登录")
                                  message:[NSString stringWithFormat:
-                                    @"在浏览器打开登录页，输入代码：\n\n%@", userCode]
+                                    NCLRL(@"在浏览器打开登录页，输入代码：\n\n%@"), userCode]
                           preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"复制代码" style:UIAlertActionStyleDefault
+            [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"复制代码") style:UIAlertActionStyleDefault
                 handler:^(UIAlertAction *action) {
                     UIPasteboard.generalPasteboard.string = userCode;
                 }]];
-            [alert addAction:[UIAlertAction actionWithTitle:@"打开系统登录页" style:UIAlertActionStyleDefault
+            [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"打开系统登录页") style:UIAlertActionStyleDefault
                 handler:^(UIAlertAction *action) {
                     UIPasteboard.generalPasteboard.string = userCode;
                     NSURL *url = verification.length > 0 ? [NSURL URLWithString:verification] : nil;
@@ -3462,7 +3465,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                                         completion:completion];
                     }];
                 }]];
-            [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+            [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
             [presenter presentViewController:alert animated:YES completion:nil];
         });
     }];
@@ -3506,7 +3509,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
             });
             return;
         }
-        NSString *message = NCLRString(json[@"error_description"]) ?: code ?: @"登录未完成";
+        NSString *message = NCLRString(json[@"error_description"]) ?: code ?: NCLRL(@"登录未完成");
         dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, nil, message); });
     }];
 }
@@ -3522,7 +3525,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
         @"TokenType" : @"JWT",
     };
     __weak typeof(self) weakSelf = self;
-    [self reportProgress:0.55 status:@"正在验证 Xbox Live…"];
+    [self reportProgress:0.55 status:NCLRL(@"正在验证 Xbox Live…")];
     [self postJSON:@"https://user.auth.xboxlive.com/user/authenticate"
               body:xblBody headers:@{} completion:^(NSDictionary *xbl, NSInteger status, NSString *error) {
         NSString *xblToken = NCLRString(xbl[@"Token"]);
@@ -3530,7 +3533,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
         NSString *uhs = xui.count > 0 ? NCLRString(xui.firstObject[@"uhs"]) : nil;
         if (error || xblToken.length == 0 || uhs.length == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, nil, error ?: @"Xbox Live 认证失败");
+                completion(nil, nil, error ?: NCLRL(@"Xbox Live 认证失败"));
             });
             return;
         }
@@ -3539,26 +3542,26 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
             @"RelyingParty" : @"rp://api.minecraftservices.com/",
             @"TokenType" : @"JWT",
         };
-        [weakSelf reportProgress:0.7 status:@"正在验证 XSTS…"];
+        [weakSelf reportProgress:0.7 status:NCLRL(@"正在验证 XSTS…")];
         [weakSelf postJSON:@"https://xsts.auth.xboxlive.com/xsts/authorize"
                       body:xstsBody headers:@{} completion:^(NSDictionary *xsts, NSInteger xstsStatus, NSString *xstsError) {
             NSString *xstsToken = NCLRString(xsts[@"Token"]);
             if (xstsError || xstsToken.length == 0) {
                 NSString *message = xstsError ?: NCLRString(xsts[@"Message"]) ?:
-                    @"XSTS 认证失败（账号可能没有 Minecraft: Java Edition）";
+                    NCLRL(@"XSTS 认证失败（账号可能没有 Minecraft: Java Edition）");
                 dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, nil, message); });
                 return;
             }
             NSDictionary *mcBody = @{
                 @"identityToken" : [NSString stringWithFormat:@"XBL3.0 x=%@;%@", uhs, xstsToken],
             };
-            [weakSelf reportProgress:0.85 status:@"正在登录 Minecraft…"];
+            [weakSelf reportProgress:0.85 status:NCLRL(@"正在登录 Minecraft…")];
             [weakSelf postJSON:@"https://api.minecraftservices.com/authentication/login_with_xbox"
                           body:mcBody headers:@{} completion:^(NSDictionary *mc, NSInteger mcStatus, NSString *mcError) {
                 NSString *mcToken = NCLRString(mc[@"access_token"]);
                 if (mcError || mcToken.length == 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        completion(nil, nil, mcError ?: @"无法换取 Minecraft token");
+                        completion(nil, nil, mcError ?: NCLRL(@"无法换取 Minecraft token"));
                     });
                     return;
                 }
@@ -3594,11 +3597,11 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                  token:(NSString *)token
             completion:(void (^)(NSString *))completion {
     if (png.length == 0) {
-        completion(@"皮肤文件为空");
+        completion(NCLRL(@"皮肤文件为空"));
         return;
     }
     if (token.length == 0 || NCLRTokenExpired(token)) {
-        completion(@"请先登录 Microsoft 正版账号");
+        completion(NCLRL(@"请先登录 Microsoft 正版账号"));
         return;
     }
     NSString *boundary = [NSString stringWithFormat:@"NCLR-%@", NSUUID.UUID.UUIDString];
@@ -3617,7 +3620,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
             ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (error) {
-                completion(error.localizedDescription ?: @"无法连接 Minecraft 皮肤服务");
+                completion(error.localizedDescription ?: NCLRL(@"无法连接 Minecraft 皮肤服务"));
                 return;
             }
             if (status == 200 || status == 204) {
@@ -3627,13 +3630,13 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
             NSString *message = [json isKindOfClass:NSDictionary.class]
                 ? (NCLRString(json[@"errorMessage"]) ?: NCLRString(json[@"path"])) : nil;
             completion(message.length ? message
-                : [NSString stringWithFormat:@"同步失败（HTTP %ld）", (long)status]);
+                : [NSString stringWithFormat:NCLRL(@"同步失败（HTTP %ld）"), (long)status]);
         });
     }] resume];
 }
 
 - (void)fetchProfileWithToken:(NSString *)token completion:(NCLRAuthCompletion)completion {
-    [self reportProgress:0.95 status:@"正在读取玩家档案…"];
+    [self reportProgress:0.95 status:NCLRL(@"正在读取玩家档案…")];
     __weak typeof(self) weakSelf = self;
     NSMutableURLRequest *request = [NSMutableURLRequest
         requestWithURL:[NSURL URLWithString:@"https://api.minecraftservices.com/minecraft/profile"]];
@@ -3650,7 +3653,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                 if (error || status != 200 || !NCLRIsValidPlayerName(name) || uuid.length != 32) {
                     [auth.authSafari dismissViewControllerAnimated:YES completion:nil];
                     auth.authSafari = nil;
-                    completion(nil, nil, error.localizedDescription ?: @"无法读取 Minecraft 正版玩家资料");
+                    completion(nil, nil, error.localizedDescription ?: NCLRL(@"无法读取 Minecraft 正版玩家资料"));
                     return;
                 }
                 NSString *canonicalUUID = NCLRCanonicalUUID(uuid);
@@ -3658,7 +3661,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                 if (!key || !NCLRWriteAccountSecret(key, token)) {
                     [auth.authSafari dismissViewControllerAnimated:YES completion:nil];
                     auth.authSafari = nil;
-                    completion(nil, nil, @"无法保存 Microsoft 登录凭据。");
+                    completion(nil, nil, NCLRL(@"无法保存 Microsoft 登录凭据。"));
                     return;
                 }
                 NSDictionary *account = @{@"key": key, @"type": @"msa", @"uuid": canonicalUUID, @"name": name};
@@ -3667,7 +3670,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
                 [auth loadMicrosoftAccount:account];
                 [weakSelf.authSafari dismissViewControllerAnimated:YES completion:nil];
                 weakSelf.authSafari = nil;
-                [auth reportProgress:1.0 status:@"登录完成"];
+                [auth reportProgress:1.0 status:NCLRL(@"登录完成")];
                 completion(token, name, nil);
             });
         }] resume];
@@ -3890,7 +3893,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     self.opaque = NO;
     self.antialiasingMode = SCNAntialiasingModeNone;
     self.preferredFramesPerSecond = 30;
-    self.accessibilityLabel = @"玩家模型，可拖动旋转";
+    self.accessibilityLabel = NCLRL(@"玩家模型，可拖动旋转");
     self.isAccessibilityElement = YES;
     SCNNode *camera = [SCNNode node];
     camera.camera = [SCNCamera camera];
@@ -4010,7 +4013,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
     UIView *hero = [self card];
     hero.backgroundColor = NCLRSunkenSurface();
-    UILabel *heroEyebrow = [self eyebrow:@"NCLR · 游戏大厅"];
+    UILabel *heroEyebrow = [self eyebrow:NCLRL(@"NCLR · 游戏大厅")];
     heroEyebrow.textColor = NCLRAccent();
     NSString *heroTitleText = selected.name ?: @"Minecraft 26.3";
     UILabel *heroTitle = [self label:heroTitleText
@@ -4018,19 +4021,19 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
                                color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
     NSString *gameText = selected.gameVersion ?: @"26.3";
     NSString *loaderText = selected.loader ?: @"Vanilla";
-    NSString *stateText = selected.installed ? @"已安装" : @"配置文件";
+    NSString *stateText = selected.installed ? NCLRL(@"已安装") : NCLRL(@"配置文件");
     UILabel *heroDetail = [self label:[NSString stringWithFormat:@"%@ · %@ · %@",
         gameText, loaderText, stateText]
                                   size:11.0 weight:UIFontWeightRegular
                                  color:NCLRColor(0.64, 0.64, 0.64, 1.0)];
-    UIButton *launch = [self button:@"启动游戏" action:@selector(launchTapped) primary:YES];
+    UIButton *launch = [self button:NCLRL(@"启动游戏") action:@selector(launchTapped) primary:YES];
     launch.titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
     [launch.heightAnchor constraintEqualToConstant:50.0].active = YES;
     self.launchButton = launch;
     self.launchProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     self.launchProgress.progressTintColor = NCLRAccent();
     self.launchProgress.trackTintColor = NCLRRaisedSurface();
-    self.cancelLaunchDownload = [self button:@"取消下载" action:@selector(cancelLaunchPreparation) primary:NO];
+    self.cancelLaunchDownload = [self button:NCLRL(@"取消下载") action:@selector(cancelLaunchPreparation) primary:NO];
     UILabel *hint = [self label:NCLRResourcePreparer.shared.lastLine ?: @""
                            size:12.0 weight:UIFontWeightMedium
                           color:NCLRColor(0.65, 0.65, 0.65, 1.0)];
@@ -4060,7 +4063,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     [stagePanel addSubview:stage];
     NCLRAuth *auth = NCLRAuth.shared;
     NSDictionary *account = auth.selectedAccount;
-    UILabel *player = [self label:account[@"name"] ?: @"访客" size:13 weight:UIFontWeightSemibold
+    UILabel *player = [self label:account[@"name"] ?: NCLRL(@"访客") size:13 weight:UIFontWeightSemibold
                              color:NCLRColor(0.94,0.94,0.94,1)];
     player.textAlignment = NSTextAlignmentCenter;
     [stagePanel addSubview:player];
@@ -4113,8 +4116,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     stats.axis = UILayoutConstraintAxisHorizontal;
     stats.spacing = 10.0;
     stats.distribution = UIStackViewDistributionFillEqually;
-    NSArray *statTitles = @[@"版本", @"模组", @"账号"];
-    NSString *accountText = NCLRAuth.shared.selectedAccount[@"name"] ?: @"未登录";
+    NSArray *statTitles = @[NCLRL(@"版本"), NCLRL(@"模组"), NCLRL(@"账号")];
+    NSString *accountText = NCLRAuth.shared.selectedAccount[@"name"] ?: NCLRL(@"未登录");
     NSArray *statValues = @[
         [NSString stringWithFormat:@"%lu", (unsigned long)store.versions.count],
         [NSString stringWithFormat:@"%lu", (unsigned long)store.mods.count],
@@ -4140,14 +4143,14 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     }
     [self.stack addArrangedSubview:stats];
 
-    [self.stack addArrangedSubview:[self eyebrow:@"版本库"]];
+    [self.stack addArrangedSubview:[self eyebrow:NCLRL(@"版本库")]];
     for (NCLRVersion *version in store.versions) {
         UIView *card = [self card];
         UIView *row = [self rowWithTitle:version.name
                                  detail:[NSString stringWithFormat:@"%@ · %@",
                                     version.gameVersion, version.loader]];
         NSString *badgeTitle = [version.identifier isEqualToString:store.selectedVersion]
-            ? @"当前" : (version.installed ? @"已安装" : @"配置");
+            ? NCLRL(@"当前") : (version.installed ? NCLRL(@"已安装") : NCLRL(@"配置"));
         UIColor *badgeColor = [version.identifier isEqualToString:store.selectedVersion]
             ? NCLRColor(0.95, 0.95, 0.95, 1.0)
             : NCLRColor(0.58, 0.58, 0.58, 1.0);
@@ -4176,10 +4179,10 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 - (void)updateLaunchControlsAnimated:(BOOL)animated {
     NCLRResourcePreparer *preparer = NCLRResourcePreparer.shared;
     BOOL preparing = preparer.preparing;
-    NSString *title = self.checkingAccount ? @"正在验证账号…" : @"启动游戏";
+    NSString *title = self.checkingAccount ? NCLRL(@"正在验证账号…") : NCLRL(@"启动游戏");
     if (preparing) {
-        title = preparer.cancelRequested ? @"正在取消…"
-            : preparer.cancellable ? @"正在下载游戏资源…" : @"正在组装游戏资源…";
+        title = preparer.cancelRequested ? NCLRL(@"正在取消…")
+            : preparer.cancellable ? NCLRL(@"正在下载游戏资源…") : NCLRL(@"正在组装游戏资源…");
     }
     [self.launchButton setTitle:title forState:UIControlStateNormal];
     self.launchButton.enabled = !preparing && !self.checkingAccount;
@@ -4205,15 +4208,15 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
 - (void)cancelLaunchPreparation {
     [NCLRResourcePreparer.shared cancel];
-    self.prepareStatusLabel.text = @"正在取消，已下载的资源会保留";
+    self.prepareStatusLabel.text = NCLRL(@"正在取消，已下载的资源会保留");
     [self updateLaunchControlsAnimated:YES];
 }
 
 - (void)showAccountRequired:(NSString *)message {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"检查账号" message:message
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"检查账号") message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"前往账号" style:UIAlertActionStyleDefault
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"前往账号") style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *action) { if (self.onOpenAccount) self.onOpenAccount(); }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -4221,9 +4224,9 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 - (void)showLaunchError:(NSString *)message {
     self.prepareStatusLabel.text = message;
     [self updateLaunchControlsAnimated:YES];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"无法启动游戏" message:message
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"无法启动游戏") message:message
                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -4265,17 +4268,17 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     NSString *type = account[@"type"];
     BOOL microsoft = [type isEqual:@"msa"];
     if (!account) {
-        [self showAccountRequired:@"请先添加并选择一个游戏账号。"];
+        [self showAccountRequired:NCLRL(@"请先添加并选择一个游戏账号。")];
         return;
     }
     if (!microsoft && !auth.canUseAlternativeAccounts) {
-        [self showAccountRequired:NCLRMicrosoftRequiredMessage];
+        [self showAccountRequired:NCLRMicrosoftRequiredMessage()];
         return;
     }
     NSDictionary *offlineProfile = [type isEqual:@"offline"] ? account : nil;
     NSString *token = offlineProfile ? nil : NCLRReadAccountSecret(account[@"key"]);
     if (!offlineProfile && (!token.length || NCLRTokenExpired(token))) {
-        [self showAccountRequired:@"当前账号的登录已过期，请重新登录。"];
+        [self showAccountRequired:NCLRL(@"当前账号的登录已过期，请重新登录。")];
         return;
     }
 
@@ -4301,9 +4304,9 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
                 ![NCLRReadAccountSecret(account[@"key"]) isEqual:token]) return;
             if (status == 401 || status == 403) {
                 NCLRWriteAccountSecret(account[@"key"], nil);
-                [self showAccountRequired:@"第三方登录已失效，请重新登录。"];
+                [self showAccountRequired:NCLRL(@"第三方登录已失效，请重新登录。")];
             } else if (status != 204) {
-                [self showLaunchError:@"无法验证第三方会话，请检查网络或稍后重试。"];
+                [self showLaunchError:NCLRL(@"无法验证第三方会话，请检查网络或稍后重试。")];
             } else {
                 self.validatedCommunityToken = token;
                 self.communityValidationTime = NSDate.date;
@@ -4322,7 +4325,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         touchReady = [NCLRKeymap.shared saveWithError:&touchError];
     }
     if (!touchReady) {
-        [self showLaunchError:touchError.localizedDescription ?: @"无法保存触控布局。"];
+        [self showLaunchError:touchError.localizedDescription ?: NCLRL(@"无法保存触控布局。")];
         return;
     }
     [self writePerformanceOptions];
@@ -4361,7 +4364,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         if (![sessionData writeToFile:sessionPath options:NSDataWritingAtomic | NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil] ||
             ![files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:sessionPath error:nil]) {
             [files removeItemAtPath:sessionPath error:nil];
-            [self showLaunchError:@"无法建立游戏会话，请检查设备可用空间。"];
+            [self showLaunchError:NCLRL(@"无法建立游戏会话，请检查设备可用空间。")];
             return;
         }
         setenv("HORIZON_SESSION_FILE", sessionPath.UTF8String, 1);
@@ -4447,7 +4450,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
                                          error:nil];
     launcherWindow.userInteractionEnabled = YES;
     [launcherWindow makeKeyAndVisible];
-    if (result != 0) [self showLaunchError:@"引擎未接受启动请求，请重新登录或重新启动应用。"];
+    if (result != 0) [self showLaunchError:NCLRL(@"引擎未接受启动请求，请重新登录或重新启动应用。")];
 }
 
 - (void)prepareProgress:(NSNotification *)note {
@@ -4466,14 +4469,14 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
 - (void)prepareResources {
     if (NCLRResourcePreparer.shared.preparing) return;
-    self.prepareStatusLabel.text = @"正在检查游戏资源…";
+    self.prepareStatusLabel.text = NCLRL(@"正在检查游戏资源…");
     [[NCLRResourcePreparer shared] prepareWithProgress:nil completion:^(NSString *error) {
-        if (!self.viewIfLoaded.window || [error isEqualToString:@"下载已取消"]) return;
+        if (!self.viewIfLoaded.window || [error isEqualToString:NCLRL(@"下载已取消")]) return;
         if (error.length > 0) {
-            UIAlertController *fail = [UIAlertController alertControllerWithTitle:@"资源准备失败"
+            UIAlertController *fail = [UIAlertController alertControllerWithTitle:NCLRL(@"资源准备失败")
                                                                            message:error
                                                                     preferredStyle:UIAlertControllerStyleAlert];
-            [fail addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+            [fail addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
             [self presentViewController:fail animated:YES completion:nil];
         } else {
             [self launchTapped];
@@ -4494,18 +4497,18 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
-    [self.stack addArrangedSubview:[self headerWithTitle:@"版本"
-                                                subtitle:@"选择、创建和管理游戏配置"
-                                             actionTitle:@"添加版本" action:@selector(addVersion)]];
+    [self.stack addArrangedSubview:[self headerWithTitle:NCLRL(@"版本")
+                                                subtitle:NCLRL(@"选择、创建和管理游戏配置")
+                                             actionTitle:NCLRL(@"添加版本") action:@selector(addVersion)]];
     NCLRStore *store = NCLRStore.shared;
     for (NCLRVersion *version in store.versions) {
         UIView *card = [self card];
         UIView *row = [self rowWithTitle:version.name
                                  detail:[NSString stringWithFormat:@"%@ · %@ · %@",
                                     version.gameVersion, version.loader,
-                                    version.installed ? @"已安装" : @"仅配置"]];
+                                    version.installed ? NCLRL(@"已安装") : NCLRL(@"仅配置")]];
         NSString *selectTitle = [version.identifier isEqualToString:store.selectedVersion]
-            ? @"当前" : @"选择";
+            ? NCLRL(@"当前") : NCLRL(@"选择");
         UIButton *select = [self button:selectTitle
                                      action:@selector(selectTapped:) primary:NO];
         select.tag = [store.versions indexOfObject:version];
@@ -4524,11 +4527,11 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     }
     UIView *prepare = [self card];
     prepare.hidden = YES;
-    UILabel *prepareLabel = [self label:@"准备游戏资源"
+    UILabel *prepareLabel = [self label:NCLRL(@"准备游戏资源")
                                   size:11.0 weight:UIFontWeightSemibold
                                  color:NCLRColor(0.92, 0.92, 0.92, 1.0)];
     prepareLabel.numberOfLines = 0;
-    UIButton *cancelPrepare = [self button:@"取消" action:@selector(cancelPrepareTapped) primary:NO];
+    UIButton *cancelPrepare = [self button:NCLRL(@"取消") action:@selector(cancelPrepareTapped) primary:NO];
     cancelPrepare.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
     [prepare addSubview:cancelPrepare];
     UIProgressView *prepareBar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
@@ -4566,13 +4569,13 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
                                                object:nil];
     if (NCLRResourcePreparer.shared.preparing) {
         prepare.hidden = NO;
-        prepareLabel.text = NCLRResourcePreparer.shared.lastLine ?: @"准备游戏资源";
+        prepareLabel.text = NCLRResourcePreparer.shared.lastLine ?: NCLRL(@"准备游戏资源");
         prepareBar.progress = NCLRResourcePreparer.shared.progressValue;
         cancelPrepare.enabled = NCLRResourcePreparer.shared.cancellable && !NCLRResourcePreparer.shared.cancelRequested;
         prepare.hidden = NCLRResourcePreparer.shared.cancelRequested;
     }
 
-    UILabel *note = [self label:@"版本配置会保存在本机。实际下载、校验和游戏启动由游戏端完成；启动器不绑定引擎生命周期。"
+    UILabel *note = [self label:NCLRL(@"版本配置会保存在本机。实际下载、校验和游戏启动由游戏端完成；启动器不绑定引擎生命周期。")
                             size:10.0 weight:UIFontWeightRegular
                            color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
     [self.stack addArrangedSubview:note];
@@ -4580,7 +4583,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
 - (void)prepareProgress:(NSNotification *)note {
     self.prepareCard.hidden = NO;
-    self.prepareLabel.text = note.userInfo[@"line"] ?: @"准备游戏资源";
+    self.prepareLabel.text = note.userInfo[@"line"] ?: NCLRL(@"准备游戏资源");
     self.prepareBar.progress = NCLRResourcePreparer.shared.progressValue;
     self.cancelPrepare.enabled = NCLRResourcePreparer.shared.cancellable;
 }
@@ -4601,22 +4604,22 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 
 - (void)addVersion {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"添加版本"
-                                                                   message:@"创建本地配置。真实文件安装会由游戏端完成。"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"添加版本")
+                                                                   message:NCLRL(@"创建本地配置。真实文件安装会由游戏端完成。")
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"名称，例如 Fabric 26.3";
+        field.placeholder = NCLRL(@"名称，例如 Fabric 26.3");
     }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"游戏版本，例如 26.3";
+        field.placeholder = NCLRL(@"游戏版本，例如 26.3");
         field.text = @"26.3";
     }];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"加载器：Vanilla / Fabric / Forge / NeoForge";
+        field.placeholder = NCLRL(@"加载器：Vanilla / Fabric / Forge / NeoForge");
         field.text = @"Vanilla";
     }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"创建" style:UIAlertActionStyleDefault
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"创建") style:UIAlertActionStyleDefault
         handler:^(UIAlertAction *action) {
             NSString *name = alert.textFields[0].text;
             NSString *game = alert.textFields[1].text;
@@ -4643,13 +4646,13 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
-    [self.stack addArrangedSubview:[self headerWithTitle:@"模组"
-                                                subtitle:@"导入、启用和删除本地模组"
-                                             actionTitle:@"导入模组" action:@selector(importTapped)]];
+    [self.stack addArrangedSubview:[self headerWithTitle:NCLRL(@"模组")
+                                                subtitle:NCLRL(@"导入、启用和删除本地模组")
+                                             actionTitle:NCLRL(@"导入模组") action:@selector(importTapped)]];
     NSString *refusals = NCLRWasmRefusalText();
     if (refusals.length > 0) {
         UIView *warning = [self card];
-        UILabel *title = [self label:@"WASM 行为未加载，相关模组内容已禁用"
+        UILabel *title = [self label:NCLRL(@"WASM 行为未加载，相关模组内容已禁用")
                                   size:12.0 weight:UIFontWeightSemibold
                                  color:NCLRColor(0.95, 0.42, 0.42, 1.0)];
         UILabel *body = [self label:refusals
@@ -4673,7 +4676,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     NCLRStore *store = NCLRStore.shared;
     if (store.mods.count == 0) {
         UIView *card = [self card];
-        UILabel *empty = [self label:@"还没有模组。点击右上角导入 .hmod 文件；Java .jar 不会被 Horizon 加载。"
+        UILabel *empty = [self label:NCLRL(@"还没有模组。点击右上角导入 .hmod 文件；Java .jar 不会被 Horizon 加载。")
                                 size:13.0 weight:UIFontWeightRegular
                                color:NCLRColor(0.65, 0.65, 0.65, 1.0)];
         [card addSubview:empty];
@@ -4712,7 +4715,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         ]];
         [self.stack addArrangedSubview:card];
     }
-    UILabel *note = [self label:@"导入目录：Documents/horizon-mods。列表显示已导入文件名；实际加载由游戏端完成。"
+    UILabel *note = [self label:NCLRL(@"导入目录：Documents/horizon-mods。列表显示已导入文件名；实际加载由游戏端完成。")
                             size:10.0 weight:UIFontWeightRegular
                            color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
     [self.stack addArrangedSubview:note];
@@ -4730,10 +4733,10 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSString *error = nil;
     if (![NCLRStore.shared importModAtURL:urls.firstObject error:&error]) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导入失败"
-                                                                       message:error ?: @"无法导入"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"导入失败")
+                                                                       message:error ?: NCLRL(@"无法导入")
                                                                 preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
@@ -4777,9 +4780,9 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
-    [self.stack addArrangedSubview:[self headerWithTitle:self.pageTitle ?: @"文件"
-                                                subtitle:self.pageSubtitle ?: @"导入本地文件"
-                                             actionTitle:@"导入" action:@selector(importTapped)]];
+    [self.stack addArrangedSubview:[self headerWithTitle:self.pageTitle ?: NCLRL(@"文件")
+                                                subtitle:self.pageSubtitle ?: NCLRL(@"导入本地文件")
+                                             actionTitle:NCLRL(@"导入") action:@selector(importTapped)]];
     NSArray<NSString *> *files = [[NSFileManager defaultManager]
         contentsOfDirectoryAtPath:self.directoryPath error:nil];
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
@@ -4799,7 +4802,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     [shown sortUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
     if (shown.count == 0) {
         UIView *card = [self card];
-        UILabel *empty = [self label:self.emptyText ?: @"还没有文件。点击右上角导入。"
+        UILabel *empty = [self label:self.emptyText ?: NCLRL(@"还没有文件。点击右上角导入。")
                                 size:13.0 weight:UIFontWeightRegular
                                color:NCLRColor(0.65, 0.65, 0.65, 1.0)];
         [card addSubview:empty];
@@ -4820,7 +4823,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         UILabel *name = [self label:file size:14.0 weight:UIFontWeightSemibold
                               color:NCLRColor(0.96, 0.96, 0.96, 1.0)];
         NSString *detailText = directory
-            ? [NSString stringWithFormat:@"%@/%@ · 文件夹", self.directoryName, file]
+            ? [NSString stringWithFormat:NCLRL(@"%@/%@ · 文件夹"), self.directoryName, file]
             : [NSString stringWithFormat:@"%@/%@ · %llu KB", self.directoryName, file, size / 1024];
         UILabel *detail = [self label:detailText size:10.0 weight:UIFontWeightRegular
                                 color:NCLRColor(0.62, 0.62, 0.62, 1.0)];
@@ -4837,7 +4840,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         ]];
         [self.stack addArrangedSubview:card];
     }
-    UILabel *note = [self label:(self.noteText ?: [NSString stringWithFormat:@"目录：Documents/%@", self.directoryName])
+    UILabel *note = [self label:(self.noteText ?: [NSString stringWithFormat:NCLRL(@"目录：Documents/%@"), self.directoryName])
                             size:10.0 weight:UIFontWeightRegular
                            color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
     [self.stack addArrangedSubview:note];
@@ -4855,11 +4858,11 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (url == nil || ![self acceptsURL:url]) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导入失败"
-                                                                       message:[NSString stringWithFormat:@"只接受这些格式：%@",
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"导入失败")
+                                                                       message:[NSString stringWithFormat:NCLRL(@"只接受这些格式：%@"),
                                                                                  [self.extensions componentsJoinedByString:@", "]]
                                                                 preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
@@ -4874,10 +4877,10 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         [url stopAccessingSecurityScopedResource];
     }
     if (!ok) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"导入失败"
-                                                                       message:error.localizedDescription ?: @"无法复制文件"
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"导入失败")
+                                                                       message:error.localizedDescription ?: NCLRL(@"无法复制文件")
                                                                 preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
@@ -4934,10 +4937,10 @@ static void NCLRCommunityRequest(NSString *api, NSString *action, NSDictionary *
 }
 
 static NSString *NCLRAccountKind(NSDictionary *account) {
-    if ([account[@"type"] isEqual:@"msa"]) return @"Microsoft 正版";
-    if ([account[@"type"] isEqual:@"offline"]) return @"离线 · 本机";
+    if ([account[@"type"] isEqual:@"msa"]) return NCLRL(@"Microsoft 正版");
+    if ([account[@"type"] isEqual:@"offline"]) return NCLRL(@"离线 · 本机");
     NSString *host = [NSURL URLWithString:account[@"api"]].host;
-    return host.length ? [@"第三方 · " stringByAppendingString:host] : @"第三方";
+    return host.length ? [NCLRL(@"第三方 · ") stringByAppendingString:host] : NCLRL(@"第三方");
 }
 
 static NSURL *NCLRPreviewTextureURL(id value, BOOL microsoft) {
@@ -5153,7 +5156,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         BOOL active = [selected[@"key"] isEqual:profile[@"key"]];
         BOOL locked = !microsoft && !alternatives;
         BOOL expired = !offline && (!token.length || NCLRTokenExpired(token));
-        NSString *status = locked ? @"需正版" : expired ? @"重新登录" : active ? @"使用中" : @"使用";
+        NSString *status = locked ? NCLRL(@"需正版") : expired ? NCLRL(@"重新登录") : active ? NCLRL(@"使用中") : NCLRL(@"使用");
         NCLRAccountWardrobePreview *preview = [[NCLRAccountWardrobePreview alloc] initWithFrame:CGRectZero];
         preview.userInteractionEnabled = NO;
         preview.isAccessibilityElement = NO;
@@ -5237,7 +5240,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 - (void)requireMicrosoftThen:(void (^)(void))next {
     if (NCLRAuth.shared.canUseAlternativeAccounts) { next(); return; }
     self.premiumContinuation = next;
-    [self showSheet:@"required" values:@{@"detail": NCLRMicrosoftRequiredMessage}];
+    [self showSheet:@"required" values:@{@"detail": NCLRMicrosoftRequiredMessage()}];
 }
 
 - (void)showMicrosoftLogin {
@@ -5261,8 +5264,8 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 - (void)renderOfflineDraft {
     UIImage *skin = self.draftSkin ? [UIImage imageWithData:self.draftSkin] : nil;
     [self showSheet:@"offline" values:@{
-        @"skin": self.draftSkinName ?: @"史蒂夫",
-        @"cape": self.draftCapeName ?: @"无", @"hasSkin": @(self.draftSkin != nil), @"hasCape": @(self.draftCape != nil),
+        @"skin": self.draftSkinName ?: NCLRL(@"史蒂夫"),
+        @"cape": self.draftCapeName ?: NCLRL(@"无"), @"hasSkin": @(self.draftSkin != nil), @"hasCape": @(self.draftCape != nil),
         @"slim": @(self.draftSlim), @"canEditModel": @(self.draftSkin && CGImageGetHeight(skin.CGImage) == 64),
     }];
 }
@@ -5284,14 +5287,15 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     NSString *custom = NCLRString(profile[@"skin"]);
     NSDictionary *chosen = offline ? NCLRSkinWithId(custom.lastPathComponent) : NCLRActiveSkin();
     BOOL slim = offline ? custom.length && [profile[@"slim"] boolValue] : NCLRSkinIsSlim(chosen);
-    NSString *skinName = offline && !custom.length ? @"史蒂夫" : NCLRString(chosen[@"name"]) ?: @"当前皮肤";
+    NSString *skinName = offline && !custom.length ? NCLRL(@"史蒂夫")
+        : NCLRL(NCLRString(chosen[@"name"]) ?: @"当前皮肤");
     NSString *cape = NCLRString(profile[@"cape"]);
     NSString *path = offline ? custom : NCLRSkinPath(chosen);
     UIImage *chosenTexture = path.length ? [UIImage imageWithContentsOfFile:path] : nil;
     BOOL modern = chosenTexture && CGImageGetHeight(chosenTexture.CGImage) == 64;
     [self showSheet:@"settings" values:@{
         @"title": profile[@"name"], @"detail": NCLRAccountKind(profile),
-        @"skin": skinName, @"cape": cape.length ? @"已应用披风" : @"无",
+        @"skin": skinName, @"cape": cape.length ? NCLRL(@"已应用披风") : NCLRL(@"无"),
         @"editableSkin": @(offline || premium), @"canEdit": @(available), @"canEditModel": @(available && modern),
         @"offline": @(offline), @"hasSkin": @(custom.length > 0), @"hasCape": @(cape.length > 0),
         @"slim": @(slim),
@@ -5312,7 +5316,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     } else if ([action isEqual:@"create"]) {
         NSString *player = [NCLRString(values[@"player"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (!NCLRIsValidPlayerName(player)) {
-            [self showAccountMessage:@"玩家名可使用 1–16 个字母、数字或下划线。"];
+            [self showAccountMessage:NCLRL(@"玩家名可使用 1–16 个字母、数字或下划线。")];
             return;
         }
         [self requireMicrosoftThen:^{
@@ -5324,8 +5328,8 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         NSString *api = NCLRCommunityAPI(NCLRString(values[@"api"]));
         NSString *name = [NCLRString(values[@"user"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         NSString *password = NCLRString(values[@"password"]);
-        if (!api) { [self showAccountMessage:@"请填写有效的 HTTPS 认证地址。"]; return; }
-        if (!name.length || !password.length) { [self showAccountMessage:@"请填写该服务的账号和密码。"]; return; }
+        if (!api) { [self showAccountMessage:NCLRL(@"请填写有效的 HTTPS 认证地址。")]; return; }
+        if (!name.length || !password.length) { [self showAccountMessage:NCLRL(@"请填写该服务的账号和密码。")]; return; }
         [self requireMicrosoftThen:^{
             if ([weakSelf.sheetPage isEqual:@"required"]) [weakSelf showCommunityLogin:api];
             [weakSelf authenticateCommunity:api username:name password:password];
@@ -5339,7 +5343,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     } else if ([action isEqual:@"relogin"]) [self reloginDetail];
     else if ([action isEqual:@"removeConfirmed"]) {
         if ([NCLRAuth.shared removeAccount:self.detailAccount]) { [self closeAccountFlow]; [self renderAccounts]; }
-        else [self showAccountMessage:@"无法移除此账号，请稍后重试。"];
+        else [self showAccountMessage:NCLRL(@"无法移除此账号，请稍后重试。")];
     } else {
         [self editSheetTexture:action values:values];
     }
@@ -5354,7 +5358,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
             BOOL valid = NCLRSkinPngIsValid(data);
             NSUInteger height = valid ? CGImageGetHeight([UIImage imageWithData:data].CGImage) : 0;
             if (!valid || (cape && height != 32)) {
-                [weakSelf showAccountMessage:cape ? @"披风须为 64×32 的 PNG。" : @"皮肤须为 64×64 或 64×32 的 PNG。"];
+                [weakSelf showAccountMessage:cape ? NCLRL(@"披风须为 64×32 的 PNG。") : NCLRL(@"皮肤须为 64×64 或 64×32 的 PNG。")];
                 return;
             }
             [weakSelf.nativeAccountSheet showMessage:nil error:NO];
@@ -5401,7 +5405,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     if ((data && !skin) || (capeData && !cape) || ![self saveOfflineAccount:name skin:skin cape:NCLRSkinPath(cape)]) {
         if (skin) [NSFileManager.defaultManager removeItemAtPath:NCLRSkinPath(skin) error:nil];
         if (cape) [NSFileManager.defaultManager removeItemAtPath:NCLRSkinPath(cape) error:nil];
-        [self showAccountMessage:@"无法保存离线账号或材质，请重试。"];
+        [self showAccountMessage:NCLRL(@"无法保存离线账号或材质，请重试。")];
     }
 }
 
@@ -5460,7 +5464,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 }
 
 - (void)authenticateCommunity:(NSString *)api username:(NSString *)username password:(NSString *)password {
-    [self showLoginProgress:@"正在登录第三方服务…"];
+    [self showLoginProgress:NCLRL(@"正在登录第三方服务…")];
     NSString *clientToken = NSUUID.UUID.UUIDString.lowercaseString;
     NCLRCommunityRequest(api, @"authenticate", @{
         @"username": username, @"password": password, @"clientToken": clientToken,
@@ -5469,8 +5473,8 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         [self hideLoginProgress];
         NSString *token = NCLRString(result[@"accessToken"]);
         if (status != 200 || !token.length) {
-            [self showAccountMessage:status == 401 || status == 403 ? @"第三方服务拒绝了登录，请检查账号和密码。"
-                                                                      : @"第三方服务未能完成登录，请检查地址和网络。"];
+            [self showAccountMessage:status == 401 || status == 403 ? NCLRL(@"第三方服务拒绝了登录，请检查账号和密码。")
+                                                                      : NCLRL(@"第三方服务未能完成登录，请检查地址和网络。")];
             return;
         }
         NSDictionary *profile = [result[@"selectedProfile"] isKindOfClass:NSDictionary.class] ? result[@"selectedProfile"] : nil;
@@ -5491,7 +5495,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
             [titles addObject:name];
         }
         if (!roles.count) {
-            [self showAccountMessage:@"这个第三方账号还没有可用的 Minecraft 角色。"];
+            [self showAccountMessage:NCLRL(@"这个第三方账号还没有可用的 Minecraft 角色。")];
             return;
         }
         self.availableRoles = roles;
@@ -5507,14 +5511,14 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         [self showCommunityLogin:api];
         return;
     }
-    [self showLoginProgress:@"正在绑定游戏角色…"];
+    [self showLoginProgress:NCLRL(@"正在绑定游戏角色…")];
     NCLRCommunityRequest(api, @"refresh", @{@"accessToken": token, @"clientToken": clientToken,
         @"selectedProfile": profile}, ^(NSInteger status, NSDictionary *result) {
         [self hideLoginProgress];
         NSDictionary *selected = [result[@"selectedProfile"] isKindOfClass:NSDictionary.class] ? result[@"selectedProfile"] : nil;
         NSString *fresh = NCLRString(result[@"accessToken"]);
         if (status != 200 || !fresh.length || ![NCLRCanonicalUUID(selected[@"id"]) isEqual:profile[@"id"]]) {
-            [self showAccountMessage:@"第三方服务无法绑定所选角色，请重新登录。"];
+            [self showAccountMessage:NCLRL(@"第三方服务无法绑定所选角色，请重新登录。")];
             return;
         }
         [self saveCommunityAccount:api player:selected token:fresh];
@@ -5529,12 +5533,12 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     NSString *name = NCLRString(player[@"name"]);
     NSString *uuid = NCLRCanonicalUUID(player[@"id"]);
     if (!NCLRIsValidPlayerName(name) || !uuid) {
-        [self showAccountMessage:@"第三方服务返回的角色资料无效。"];
+        [self showAccountMessage:NCLRL(@"第三方服务返回的角色资料无效。")];
         return;
     }
     NSString *key = NCLRAccountID(@"yggdrasil", [NSString stringWithFormat:@"%@|%@", api, uuid]);
     if (!NCLRWriteAccountSecret(key, token)) {
-        [self showAccountMessage:@"无法保存第三方登录凭据。"];
+        [self showAccountMessage:NCLRL(@"无法保存第三方登录凭据。")];
         return;
     }
     NSDictionary *account = @{@"key": key, @"type": @"yggdrasil", @"name": name, @"uuid": uuid, @"api": api};
@@ -5561,7 +5565,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     NSString *path = NCLRSkinPath(skin);
     NSData *png = path ? [NSData dataWithContentsOfFile:path] : nil;
     if (png.length == 0) {
-        [self showSkinMessage:@"先导入一个皮肤再应用。"];
+        [self showSkinMessage:NCLRL(@"先导入一个皮肤再应用。")];
         return;
     }
     [NCLRAuth.shared uploadSkinData:png variant:(NCLRSkinIsSlim(skin) ? @"slim" : @"classic")
@@ -5578,7 +5582,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         [self renderAccounts];
         if (showingSettings) {
             [self renderSettings];
-            [settingsSheet showMessage:@"已同步到 Microsoft 账号。" error:NO];
+            [settingsSheet showMessage:NCLRL(@"已同步到 Microsoft 账号。") error:NO];
         }
     }];
 }
@@ -5589,11 +5593,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 
 - (BOOL)updateOfflineSkinPath:(NSString *)path slim:(BOOL)slim {
     if (!NCLRAuth.shared.canUseAlternativeAccounts) {
-        [self showSkinMessage:NCLRMicrosoftRequiredMessage];
+        [self showSkinMessage:NCLRMicrosoftRequiredMessage()];
         return NO;
     }
     if (!NCLRSaveOfflineProfile(self.detailAccount, path, slim)) {
-        [self showSkinMessage:@"无法保存离线账号的皮肤。"];
+        [self showSkinMessage:NCLRL(@"无法保存离线账号的皮肤。")];
         return NO;
     }
     NSMutableDictionary *updated = [self.detailAccount mutableCopy];
@@ -5608,11 +5612,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 
 - (void)saveDetailCape:(NSData *)data {
     if (data && (!NCLRSkinPngIsValid(data) || CGImageGetHeight([UIImage imageWithData:data].CGImage) != 32)) {
-        [self showSkinMessage:@"披风须为 64×32 的 PNG。"];
+        [self showSkinMessage:NCLRL(@"披风须为 64×32 的 PNG。")];
         return;
     }
     if (!NCLRAuth.shared.canUseAlternativeAccounts) {
-        [self showSkinMessage:NCLRMicrosoftRequiredMessage];
+        [self showSkinMessage:NCLRMicrosoftRequiredMessage()];
         return;
     }
     NSDictionary *texture = data ? NCLRWriteImportedSkin(data, @"披风", NO) : nil;
@@ -5621,7 +5625,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     profile[@"cape"] = path ?: @"";
     if ((data && !path) || !NCLRSaveOfflineProfile(profile, profile[@"skin"], [profile[@"slim"] boolValue])) {
         if (path) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-        [self showSkinMessage:@"无法保存披风。"];
+        [self showSkinMessage:NCLRL(@"无法保存披风。")];
         return;
     }
     self.detailAccount = profile;
@@ -5650,7 +5654,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 
 - (void)saveDetailSkin:(NSData *)data name:(NSString *)name {
     if (!NCLRSkinPngIsValid(data)) {
-        [self showSkinMessage:@"皮肤须为 64×64 或 64×32 的 PNG。"];
+        [self showSkinMessage:NCLRL(@"皮肤须为 64×64 或 64×32 的 PNG。")];
         return;
     }
     BOOL offline = [self.detailAccount[@"type"] isEqual:@"offline"];
@@ -5658,7 +5662,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     BOOL slim = previousSlim && CGImageGetHeight([UIImage imageWithData:data].CGImage) == 64;
     NSDictionary *skin = NCLRWriteImportedSkin(data, name, slim);
     if (!skin) {
-        [self showSkinMessage:@"无法保存皮肤文件。"];
+        [self showSkinMessage:NCLRL(@"无法保存皮肤文件。")];
         return;
     }
     if (offline && ![self updateOfflineSkinPath:NCLRSkinPath(skin) slim:slim]) {
@@ -5691,7 +5695,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     NSDictionary *previous = auth.selectedAccount;
     if (NCLRStore.shared.clientId.length == 0) NCLRStore.shared.clientId = kNCLRDefaultClientID;
     __weak typeof(self) weakSelf = self;
-    [self showLoginProgress:@"正在打开 Microsoft 登录页…"];
+    [self showLoginProgress:NCLRL(@"正在打开 Microsoft 登录页…")];
     auth.progressHandler = ^(CGFloat fraction, NSString *status) {
         [weakSelf updateLoginProgress:fraction status:status];
     };
@@ -5742,9 +5746,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = NCLRColor(0.04, 0.04, 0.04, 1.0);
-    self.navigationItem.title = self.title.length > 0 ? self.title : @"选择按键";
+    self.navigationItem.title = self.title.length > 0 ? self.title : NCLRL(@"选择按键");
     self.navigationItem.rightBarButtonItem =
-        [[UIBarButtonItem alloc] initWithTitle:@"关闭"
+        [[UIBarButtonItem alloc] initWithTitle:NCLRL(@"关闭")
                                          style:UIBarButtonItemStylePlain
                                         target:self
                                         action:@selector(close)];
@@ -5875,16 +5879,43 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
-    [self.stack addArrangedSubview:[self headerWithTitle:@"设置" subtitle:@"外观、输入、下载与内存"
+    [self.stack addArrangedSubview:[self headerWithTitle:NCLRL(@"设置") subtitle:NCLRL(@"外观、输入、下载与内存")
                                              actionTitle:nil action:nil]];
 
+    UIView *language = [self card];
+    UILabel *languageTitle = [self eyebrow:NCLRL(@"语言")];
+    UILabel *languageText = [self label:NCLRL(@"选择启动器的界面语言：跟随系统、中文、English 或 Türkçe。设置会保存。")
+                                 size:12.0 weight:UIFontWeightRegular
+                                color:NCLRColor(0.70, 0.70, 0.70, 1.0)];
+    UISegmentedControl *languageControl = [[UISegmentedControl alloc]
+        initWithItems:@[NCLRL(@"跟随系统"), @"中文", @"English", @"Türkçe"]];
+    languageControl.selectedSegmentIndex = NCLRLanguageModeValue();
+    languageControl.accessibilityLabel = NCLRL(@"界面语言");
+    languageControl.accessibilityIdentifier = @"nclr.settings.language";
+    [languageControl.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    [languageControl addTarget:self action:@selector(languageChanged:)
+              forControlEvents:UIControlEventValueChanged];
+    UIStackView *languageStack = [[UIStackView alloc] initWithArrangedSubviews:
+        @[languageTitle, languageText, languageControl]];
+    languageStack.axis = UILayoutConstraintAxisVertical;
+    languageStack.spacing = 8.0;
+    languageStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [language addSubview:languageStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [languageStack.leadingAnchor constraintEqualToAnchor:language.leadingAnchor constant:16.0],
+        [languageStack.trailingAnchor constraintEqualToAnchor:language.trailingAnchor constant:-16.0],
+        [languageStack.topAnchor constraintEqualToAnchor:language.topAnchor constant:14.0],
+        [languageStack.bottomAnchor constraintEqualToAnchor:language.bottomAnchor constant:-14.0],
+    ]];
+    [self.stack addArrangedSubview:language];
+
     UIView *theme = [self card];
-    UILabel *themeTitle = [self eyebrow:@"外观"];
-    UILabel *themeText = [self label:@"选择启动器的跟随系统、深色或浅色配色，设置会保存。"
+    UILabel *themeTitle = [self eyebrow:NCLRL(@"外观")];
+    UILabel *themeText = [self label:NCLRL(@"选择启动器的跟随系统、深色或浅色配色，设置会保存。")
                                 size:12.0 weight:UIFontWeightRegular
                                color:NCLRColor(0.70, 0.70, 0.70, 1.0)];
     UISegmentedControl *themeControl = [[UISegmentedControl alloc]
-        initWithItems:@[@"跟随系统", @"深色", @"浅色"]];
+        initWithItems:@[NCLRL(@"跟随系统"), NCLRL(@"深色"), NCLRL(@"浅色")]];
     themeControl.selectedSegmentIndex = NCLRThemeModeValue;
     [themeControl addTarget:self action:@selector(themeChanged:) forControlEvents:UIControlEventValueChanged];
     UIStackView *themeStack = [[UIStackView alloc] initWithArrangedSubviews:@[themeTitle, themeText, themeControl]];
@@ -5901,27 +5932,27 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.stack addArrangedSubview:theme];
 
     UIView *downloads = [self card];
-    UILabel *downloadsTitle = [self eyebrow:@"资源下载"];
+    UILabel *downloadsTitle = [self eyebrow:NCLRL(@"资源下载")];
     UISegmentedControl *downloadSource = [[UISegmentedControl alloc]
-        initWithItems:@[@"官方源", @"国内源"]];
+        initWithItems:@[NCLRL(@"官方源"), NCLRL(@"国内源")]];
     downloadSource.selectedSegmentIndex =
         [NSUserDefaults.standardUserDefaults boolForKey:kNCLRResourceMirrorKey] ? 1 : 0;
-    downloadSource.accessibilityLabel = @"资源下载源";
+    downloadSource.accessibilityLabel = NCLRL(@"资源下载源");
     downloadSource.accessibilityIdentifier = @"nclr.settings.downloadSource";
     [downloadSource.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
     [downloadSource addTarget:self action:@selector(downloadSourceChanged:)
               forControlEvents:UIControlEventValueChanged];
-    UILabel *sourceHint = [self label:@"国内源由 BMCLAPI 提供，失败时自动使用 Mojang 官方源。下次下载生效。"
+    UILabel *sourceHint = [self label:NCLRL(@"国内源由 BMCLAPI 提供，失败时自动使用 Mojang 官方源。下次下载生效。")
                                  size:12.0 weight:UIFontWeightRegular
                                 color:NCLRColor(0.70, 0.70, 0.70, 1.0)];
     sourceHint.numberOfLines = 0;
     NSInteger savedConcurrency = NCLRResourceDownloadConcurrency();
-    UILabel *concurrencyValue = [self label:[NSString stringWithFormat:@"%ld 路", (long)savedConcurrency]
+    UILabel *concurrencyValue = [self label:[NSString stringWithFormat:NCLRL(@"%ld 路"), (long)savedConcurrency]
                                        size:12.0 weight:UIFontWeightSemibold
                                       color:NCLRAccent()];
     self.downloadConcurrencyValue = concurrencyValue;
     concurrencyValue.textAlignment = NSTextAlignmentRight;
-    UIStackView *concurrencyHeader = [[UIStackView alloc] initWithArrangedSubviews:@[[self eyebrow:@"下载并发"], concurrencyValue]];
+    UIStackView *concurrencyHeader = [[UIStackView alloc] initWithArrangedSubviews:@[[self eyebrow:NCLRL(@"下载并发")], concurrencyValue]];
     concurrencyHeader.axis = UILayoutConstraintAxisHorizontal;
     concurrencyHeader.alignment = UIStackViewAlignmentCenter;
     concurrencyHeader.translatesAutoresizingMaskIntoConstraints = NO;
@@ -5931,11 +5962,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     concurrencySlider.value = (float)savedConcurrency;
     concurrencySlider.minimumTrackTintColor = NCLRAccent();
     concurrencySlider.translatesAutoresizingMaskIntoConstraints = NO;
-    concurrencySlider.accessibilityLabel = @"资源下载并发数";
+    concurrencySlider.accessibilityLabel = NCLRL(@"资源下载并发数");
     concurrencySlider.accessibilityValue = [NSString stringWithFormat:@"%ld", (long)savedConcurrency];
     [concurrencySlider addTarget:self action:@selector(downloadConcurrencyChanged:)
                 forControlEvents:UIControlEventValueChanged];
-    UILabel *concurrencyHint = [self label:@"同时下载 1–64 个资源文件，默认 64 路。修改后于下一次资源下载生效。"
+    UILabel *concurrencyHint = [self label:NCLRL(@"同时下载 1–64 个资源文件，默认 64 路。修改后于下一次资源下载生效。")
                                       size:11.0 weight:UIFontWeightRegular
                                      color:NCLRColor(0.58, 0.58, 0.58, 1.0)];
     UIStackView *downloadsStack = [[UIStackView alloc] initWithArrangedSubviews:
@@ -5953,7 +5984,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.stack addArrangedSubview:downloads];
 
     UIView *wasmMemory = [self card];
-    UILabel *wasmMemoryTitle = [self eyebrow:@"WASM 模组内存"];
+    UILabel *wasmMemoryTitle = [self eyebrow:NCLRL(@"WASM 模组内存")];
     NSInteger savedWasmMib = NCLRWasmMemoryMib();
     UILabel *wasmMemoryValue = [self label:[NSString stringWithFormat:@"%ld MB", (long)savedWasmMib]
                                        size:12.0 weight:UIFontWeightSemibold
@@ -5970,11 +6001,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     wasmMemorySlider.value = (float)savedWasmMib;
     wasmMemorySlider.minimumTrackTintColor = NCLRAccent();
     wasmMemorySlider.translatesAutoresizingMaskIntoConstraints = NO;
-    wasmMemorySlider.accessibilityLabel = @"WASM 模组内存上限";
+    wasmMemorySlider.accessibilityLabel = NCLRL(@"WASM 模组内存上限");
     wasmMemorySlider.accessibilityValue = [NSString stringWithFormat:@"%ld MB", (long)savedWasmMib];
     [wasmMemorySlider addTarget:self action:@selector(wasmMemoryChanged:)
                forControlEvents:UIControlEventValueChanged];
-    UILabel *wasmMemoryHint = [self label:@"wasm 模组共享的线性内存上限，默认 1024 MB，按 256 MB 调节。设备内存紧张或加载 wasm 模组闪退时调低；调高只放宽上限，不会预占内存。下次启动游戏生效。"
+    UILabel *wasmMemoryHint = [self label:NCLRL(@"wasm 模组共享的线性内存上限，默认 1024 MB，按 256 MB 调节。设备内存紧张或加载 wasm 模组闪退时调低；调高只放宽上限，不会预占内存。下次启动游戏生效。")
                                      size:11.0 weight:UIFontWeightRegular
                                     color:NCLRColor(0.58, 0.58, 0.58, 1.0)];
     UIStackView *wasmMemoryStack = [[UIStackView alloc] initWithArrangedSubviews:
@@ -5992,14 +6023,14 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.stack addArrangedSubview:wasmMemory];
 
     UIView *motion = [self card];
-    UILabel *motionTitle = [self eyebrow:@"界面动效"];
-    UILabel *motionText = [self label:@"开启后，切换页面时使用动态高斯模糊过渡；关闭后保留轻量滑动动画，以降低图形渲染开销。"
+    UILabel *motionTitle = [self eyebrow:NCLRL(@"界面动效")];
+    UILabel *motionText = [self label:NCLRL(@"开启后，切换页面时使用动态高斯模糊过渡；关闭后保留轻量滑动动画，以降低图形渲染开销。")
                                  size:12.0 weight:UIFontWeightRegular
                                 color:NCLRColor(0.70, 0.70, 0.70, 1.0)];
     UISwitch *motionSwitch = [[UISwitch alloc] init];
     motionSwitch.on = NCLRPageTransitionBlurEnabled();
     motionSwitch.onTintColor = NCLRAccent();
-    motionSwitch.accessibilityLabel = @"页面切换模糊效果";
+    motionSwitch.accessibilityLabel = NCLRL(@"页面切换模糊效果");
     [motionSwitch addTarget:self action:@selector(pageBlurChanged:)
             forControlEvents:UIControlEventValueChanged];
     UIStackView *motionRow = [[UIStackView alloc] initWithArrangedSubviews:@[motionTitle, motionText]];
@@ -6035,9 +6066,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.stack addArrangedSubview:[self mouseCard]];
 
     UIView *about = [self card];
-    UILabel *aboutTitle = [self eyebrow:@"关于"];
+    UILabel *aboutTitle = [self eyebrow:NCLRL(@"关于")];
     NSString *bundleVersion = [NSBundle mainBundle].infoDictionary[@"NCLRVersionName"] ?: @"V1.0.0";
-    UILabel *aboutText = [self label:[NSString stringWithFormat:@"NCLR Launcher · %@\n作者 ZRXMAXLNX、可心\nMinecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。", bundleVersion]
+    UILabel *aboutText = [self label:[NSString stringWithFormat:NCLRL(@"NCLR Launcher · %@\n作者 ZRXMAXLNX、可心\nMinecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。"), bundleVersion]
                                   size:11.0 weight:UIFontWeightRegular
                                  color:NCLRColor(0.65, 0.65, 0.65, 1.0)];
     UIStackView *aboutStack = [[UIStackView alloc] initWithArrangedSubviews:@[aboutTitle, aboutText]];
@@ -6053,7 +6084,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     ]];
     [self.stack addArrangedSubview:about];
 
-    UIButton *clear = [self button:@"清除本地启动器数据" action:@selector(clearData) primary:NO];
+    UIButton *clear = [self button:NCLRL(@"清除本地启动器数据") action:@selector(clearData) primary:NO];
     clear.backgroundColor = [UIColor colorWithRed:0.75 green:0.12 blue:0.12 alpha:0.10];
     [clear setTitleColor:[UIColor colorWithRed:0.75 green:0.12 blue:0.12 alpha:1.0]
                 forState:UIControlStateNormal];
@@ -6062,7 +6093,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 
 - (UIView *)gyroCard {
     UIView *card = [self card];
-    UILabel *title = [self label:@"陀螺仪视角" size:15 weight:UIFontWeightSemibold
+    UILabel *title = [self label:NCLRL(@"陀螺仪视角") size:15 weight:UIFontWeightSemibold
                             color:NCLRColor(0.94, 0.94, 0.94, 1)];
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"gyroscope"]];
     icon.tintColor = NCLRAccent();
@@ -6070,7 +6101,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     UISwitch *enabled = [[UISwitch alloc] init];
     enabled.onTintColor = NCLRAccent();
     enabled.on = NCLRInputPreferences.shared.gyroEnabled;
-    enabled.accessibilityLabel = @"启用陀螺仪视角";
+    enabled.accessibilityLabel = NCLRL(@"启用陀螺仪视角");
     [enabled addTarget:self action:@selector(gyroToggled:) forControlEvents:UIControlEventValueChanged];
     UIView *spacer = [UIView new];
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, spacer, enabled]];
@@ -6082,9 +6113,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.gyroSlider.value = NCLRInputPreferences.shared.gyroSensitivity;
     self.gyroSlider.enabled = enabled.on;
     self.gyroSlider.minimumTrackTintColor = NCLRAccent();
-    self.gyroSlider.accessibilityLabel = @"陀螺仪灵敏度";
+    self.gyroSlider.accessibilityLabel = NCLRL(@"陀螺仪灵敏度");
     [self.gyroSlider addTarget:self action:@selector(gyroSensitivityChanged:) forControlEvents:UIControlEventValueChanged];
-    UILabel *caption = [self label:@"灵敏度" size:12 weight:UIFontWeightMedium color:NCLRColor(0.76,0.76,0.76,1)];
+    UILabel *caption = [self label:NCLRL(@"灵敏度") size:12 weight:UIFontWeightMedium color:NCLRColor(0.76,0.76,0.76,1)];
     self.gyroValue = [self label:[NSString stringWithFormat:@"%.2f×", self.gyroSlider.value]
                            size:12 weight:UIFontWeightSemibold color:NCLRAccent()];
     self.gyroValue.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightSemibold];
@@ -6092,9 +6123,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     row.alignment = UIStackViewAlignmentCenter;
     row.spacing = 10;
     self.gyroInvertXSwitch = [self gyroAxisSwitch:NCLRInputPreferences.shared.gyroInvertX
-                                          label:@"反转 X 轴（左右）" enabled:enabled.on];
+                                          label:NCLRL(@"反转 X 轴（左右）") enabled:enabled.on];
     self.gyroInvertYSwitch = [self gyroAxisSwitch:NCLRInputPreferences.shared.gyroInvertY
-                                          label:@"反转 Y 轴（上下）" enabled:enabled.on];
+                                          label:NCLRL(@"反转 Y 轴（上下）") enabled:enabled.on];
     UIStackView *invertXRow = [self gyroAxisRow:self.gyroInvertXSwitch];
     UIStackView *invertYRow = [self gyroAxisRow:self.gyroInvertYSwitch];
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[header, row, invertXRow, invertYRow]];
@@ -6117,7 +6148,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         self.gyroSlider.enabled = NO;
         self.gyroInvertXSwitch.enabled = NO;
         self.gyroInvertYSwitch.enabled = NO;
-        title.text = @"此设备不支持陀螺仪";
+        title.text = NCLRL(@"此设备不支持陀螺仪");
     }
     return card;
 }
@@ -6151,7 +6182,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 
 - (UIView *)mouseCard {
     UIView *card = [self card];
-    UILabel *title = [self label:@"外接鼠标" size:15 weight:UIFontWeightSemibold
+    UILabel *title = [self label:NCLRL(@"外接鼠标") size:15 weight:UIFontWeightSemibold
                             color:NCLRColor(0.94, 0.94, 0.94, 1)];
     UIImageView *icon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"computermouse"]];
     icon.tintColor = NCLRAccent();
@@ -6160,7 +6191,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[icon, title, spacer]];
     header.alignment = UIStackViewAlignmentCenter;
     header.spacing = 10;
-    UILabel *hint = [self label:@"键鼠接入时触控键自动隐藏。视角方向不合适时在这里校正，设置会保存。"
+    UILabel *hint = [self label:NCLRL(@"键鼠接入时触控键自动隐藏。视角方向不合适时在这里校正，设置会保存。")
                             size:11 weight:UIFontWeightRegular
                            color:NCLRColor(0.66, 0.66, 0.66, 1)];
     hint.numberOfLines = 0;
@@ -6169,11 +6200,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.mouseSensitivitySlider.maximumValue = 5.0;
     self.mouseSensitivitySlider.value = NCLRInputPreferences.shared.mouseSensitivity;
     self.mouseSensitivitySlider.minimumTrackTintColor = NCLRAccent();
-    self.mouseSensitivitySlider.accessibilityLabel = @"鼠标灵敏度";
+    self.mouseSensitivitySlider.accessibilityLabel = NCLRL(@"鼠标灵敏度");
     [self.mouseSensitivitySlider addTarget:self
                                     action:@selector(mouseSensitivityChanged:)
                           forControlEvents:UIControlEventValueChanged];
-    UILabel *sensCaption = [self label:@"灵敏度" size:12 weight:UIFontWeightMedium
+    UILabel *sensCaption = [self label:NCLRL(@"灵敏度") size:12 weight:UIFontWeightMedium
                                 color:NCLRColor(0.76, 0.76, 0.76, 1)];
     self.mouseSensitivityValue = [self label:[NSString stringWithFormat:@"%.2f×", self.mouseSensitivitySlider.value]
                                         size:12 weight:UIFontWeightSemibold color:NCLRAccent()];
@@ -6183,11 +6214,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     sensRow.alignment = UIStackViewAlignmentCenter;
     sensRow.spacing = 10;
     self.mouseInvertXSwitch = [self mouseAxisSwitch:NCLRInputPreferences.shared.mouseInvertX
-                                             label:@"反转 X 轴（左右）"];
+                                             label:NCLRL(@"反转 X 轴（左右）")];
     self.mouseInvertYSwitch = [self mouseAxisSwitch:NCLRInputPreferences.shared.mouseInvertY
-                                             label:@"反转 Y 轴（上下）"];
+                                             label:NCLRL(@"反转 Y 轴（上下）")];
     self.mouseSwapAxesSwitch = [self mouseAxisSwitch:NCLRInputPreferences.shared.mouseSwapAxes
-                                              label:@"交换 X / Y 轴"];
+                                              label:NCLRL(@"交换 X / Y 轴")];
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[
         header,
         hint,
@@ -6277,7 +6308,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     sender.value = (float)value;
     [[NSUserDefaults standardUserDefaults] setInteger:value forKey:kNCLRResourceConcurrencyKey];
     sender.accessibilityValue = [NSString stringWithFormat:@"%ld", (long)value];
-    self.downloadConcurrencyValue.text = [NSString stringWithFormat:@"%ld 路", (long)value];
+    self.downloadConcurrencyValue.text = [NSString stringWithFormat:NCLRL(@"%ld 路"), (long)value];
 }
 
 - (void)wasmMemoryChanged:(UISlider *)sender {
@@ -6304,12 +6335,16 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     }
 }
 
+- (void)languageChanged:(UISegmentedControl *)control {
+    NCLRSetLanguageMode((NCLRLanguageMode)control.selectedSegmentIndex);
+}
+
 - (void)clearData {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清除本地数据"
-                                                                   message:@"会删除启动器配置、版本配置和模组文件，且不可恢复。"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"清除本地数据")
+                                                                   message:NCLRL(@"会删除启动器配置、版本配置和模组文件，且不可恢复。")
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"清除" style:UIAlertActionStyleDestructive
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"清除") style:UIAlertActionStyleDestructive
         handler:^(UIAlertAction *action) {
             [[NSFileManager defaultManager] removeItemAtPath:NCLRStore.shared.configPath error:nil];
             [[NSFileManager defaultManager] removeItemAtPath:NCLRStore.shared.modsDirectory error:nil];
@@ -6375,21 +6410,21 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self setupPage];
     self.view.backgroundColor = NCLRCanvas();
     self.stack.spacing = 12;
-    [self.stack addArrangedSubview:[self headerWithTitle:@"触控编辑"
-                                                subtitle:@"拖动按键调整位置，接入键鼠时自动隐藏触控键"
+    [self.stack addArrangedSubview:[self headerWithTitle:NCLRL(@"触控编辑")
+                                                subtitle:NCLRL(@"拖动按键调整位置，接入键鼠时自动隐藏触控键")
                                              actionTitle:nil action:nil]];
 
     UIView *menu = [self card];
-    self.menuToggle = [self button:@"触控设置  ▾" action:@selector(toggleMenu) primary:NO];
+    self.menuToggle = [self button:NCLRL(@"触控设置  ▾") action:@selector(toggleMenu) primary:NO];
     self.menuToggle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     self.menuToggle.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
-    self.sizePresetControl = [[UISegmentedControl alloc] initWithItems:@[@"小", @"标准", @"大"]];
+    self.sizePresetControl = [[UISegmentedControl alloc] initWithItems:@[NCLRL(@"小"), NCLRL(@"标准"), NCLRL(@"大")]];
     CGFloat currentSize = NCLRKeymap.shared.buttonSize;
     self.sizePresetControl.selectedSegmentIndex = currentSize <= 0.88 ? 0 : (currentSize >= 1.12 ? 2 : 1);
     [self.sizePresetControl addTarget:self action:@selector(sizePresetChanged:)
                      forControlEvents:UIControlEventValueChanged];
 
-    UILabel *sizeLabel = [self label:@"按键大小" size:12.0 weight:UIFontWeightSemibold
+    UILabel *sizeLabel = [self label:NCLRL(@"按键大小") size:12.0 weight:UIFontWeightSemibold
                                color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.sizeSlider = [[UISlider alloc] init];
     self.sizeSlider.translatesAutoresizingMaskIntoConstraints = NO;
@@ -6410,7 +6445,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.sizeRow.translatesAutoresizingMaskIntoConstraints = NO;
     [self.sizeValue.widthAnchor constraintEqualToConstant:48.0].active = YES;
 
-    UILabel *opacityLabel = [self label:@"按钮透明度" size:12.0 weight:UIFontWeightSemibold
+    UILabel *opacityLabel = [self label:NCLRL(@"按钮透明度") size:12.0 weight:UIFontWeightSemibold
                                   color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.opacitySlider = [[UISlider alloc] init];
     self.opacitySlider.translatesAutoresizingMaskIntoConstraints = NO;
@@ -6433,7 +6468,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.opacityValue.widthAnchor constraintEqualToConstant:48.0].active = YES;
 
     self.modeControl = [[UISegmentedControl alloc] initWithItems:
-        @[@"摇杆·准心", @"摇杆·触控", @"十字键·触控", @"十字键·准心"]];
+        @[NCLRL(@"摇杆·准心"), NCLRL(@"摇杆·触控"), NCLRL(@"十字键·触控"), NCLRL(@"十字键·准心")]];
     NSInteger modeIndex = [@[@"crosshair", @"tap", @"dpad"] indexOfObject:NCLRKeymap.shared.touchMode];
     if (modeIndex == 2 && NCLRKeymap.shared.splitControls) {
         modeIndex = 3;
@@ -6442,7 +6477,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.modeControl addTarget:self action:@selector(modeChanged:)
                forControlEvents:UIControlEventValueChanged];
 
-    UILabel *dynamicLabel = [self label:@"动态摇杆" size:12.0 weight:UIFontWeightSemibold
+    UILabel *dynamicLabel = [self label:NCLRL(@"动态摇杆") size:12.0 weight:UIFontWeightSemibold
                                   color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.dynamicSwitch = [[UISwitch alloc] init];
     self.dynamicSwitch.on = NCLRKeymap.shared.dynamicJoystick;
@@ -6453,7 +6488,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         @[dynamicLabel, dynamicSpacer, self.dynamicSwitch]];
     dynamicRow.axis = UILayoutConstraintAxisHorizontal;
     dynamicRow.alignment = UIStackViewAlignmentCenter;
-    UILabel *leftLabel = [self label:@"左手模式" size:12.0 weight:UIFontWeightSemibold
+    UILabel *leftLabel = [self label:NCLRL(@"左手模式") size:12.0 weight:UIFontWeightSemibold
                                color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.leftHandedSwitch = [[UISwitch alloc] init];
     self.leftHandedSwitch.on = NCLRKeymap.shared.leftHanded;
@@ -6465,7 +6500,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     leftRow.axis = UILayoutConstraintAxisHorizontal;
     leftRow.alignment = UIStackViewAlignmentCenter;
 
-    UILabel *sprintLabel = [self label:@"摇杆冲刺" size:12.0 weight:UIFontWeightSemibold
+    UILabel *sprintLabel = [self label:NCLRL(@"摇杆冲刺") size:12.0 weight:UIFontWeightSemibold
                                  color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.joystickSprintSwitch = [[UISwitch alloc] init];
     self.joystickSprintSwitch.on = NCLRKeymap.shared.joystickSprint;
@@ -6477,7 +6512,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     sprintRow.axis = UILayoutConstraintAxisHorizontal;
     sprintRow.alignment = UIStackViewAlignmentCenter;
 
-    UILabel *sensitivityLabel = [self label:@"视角灵敏度" size:12.0 weight:UIFontWeightSemibold
+    UILabel *sensitivityLabel = [self label:NCLRL(@"视角灵敏度") size:12.0 weight:UIFontWeightSemibold
                                       color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.sensitivitySlider = [[UISlider alloc] init];
     self.sensitivitySlider.minimumValue = 0.5f;
@@ -6496,7 +6531,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     sensitivityRow.spacing = 10.0;
     sensitivityRow.alignment = UIStackViewAlignmentCenter;
     [self.sensitivityValue.widthAnchor constraintEqualToConstant:44.0].active = YES;
-    UILabel *deadzoneLabel = [self label:@"摇杆死区" size:12.0 weight:UIFontWeightSemibold
+    UILabel *deadzoneLabel = [self label:NCLRL(@"摇杆死区") size:12.0 weight:UIFontWeightSemibold
                                     color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.deadzoneSlider = [[UISlider alloc] init];
     self.deadzoneSlider.minimumValue = 0.05f;
@@ -6516,7 +6551,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     deadzoneRow.alignment = UIStackViewAlignmentCenter;
     [self.deadzoneValue.widthAnchor constraintEqualToConstant:44.0].active = YES;
 
-    UILabel *sprintButtonLabel = [self label:@"显示冲刺键" size:12.0 weight:UIFontWeightSemibold
+    UILabel *sprintButtonLabel = [self label:NCLRL(@"显示冲刺键") size:12.0 weight:UIFontWeightSemibold
                                         color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.sprintButtonSwitch = [[UISwitch alloc] init];
     self.sprintButtonSwitch.on = NCLRKeymap.shared.sprintButton;
@@ -6527,7 +6562,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         @[sprintButtonLabel, sprintButtonSpacer, self.sprintButtonSwitch]];
     sprintButtonRow.axis = UILayoutConstraintAxisHorizontal;
     sprintButtonRow.alignment = UIStackViewAlignmentCenter;
-    UILabel *iconLabelsLabel = [self label:@"图标标签" size:12.0 weight:UIFontWeightSemibold
+    UILabel *iconLabelsLabel = [self label:NCLRL(@"图标标签") size:12.0 weight:UIFontWeightSemibold
                                      color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.iconLabelsSwitch = [[UISwitch alloc] init];
     self.iconLabelsSwitch.on = NCLRKeymap.shared.iconLabels;
@@ -6538,11 +6573,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         @[iconLabelsLabel, iconLabelsSpacer, self.iconLabelsSwitch]];
     iconLabelsRow.axis = UILayoutConstraintAxisHorizontal;
     iconLabelsRow.alignment = UIStackViewAlignmentCenter;
-    self.presetControl = [[UISegmentedControl alloc] initWithItems:@[@"FCL", @"经典", @"极简"]];
+    self.presetControl = [[UISegmentedControl alloc] initWithItems:@[@"FCL", NCLRL(@"经典"), NCLRL(@"极简")]];
     self.presetControl.selectedSegmentIndex = 0;
     [self.presetControl addTarget:self action:@selector(presetChanged:)
                  forControlEvents:UIControlEventValueChanged];
-    self.styleControl = [[UISegmentedControl alloc] initWithItems:@[@"圆盘", @"方框", @"极简"]];
+    self.styleControl = [[UISegmentedControl alloc] initWithItems:@[NCLRL(@"圆盘"), NCLRL(@"方框"), NCLRL(@"极简")]];
     self.styleControl.selectedSegmentIndex = NCLRKeymap.shared.buttonStyle;
     [self.styleControl addTarget:self action:@selector(styleChanged:)
                 forControlEvents:UIControlEventValueChanged];
@@ -6565,29 +6600,29 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         [menuStack.bottomAnchor constraintEqualToAnchor:menu.bottomAnchor constant:-10.0],
     ]];
     UIView *previewCard = [self card];
-    self.canvasStatus = [self label:@"触控布局" size:15 weight:UIFontWeightSemibold
+    self.canvasStatus = [self label:NCLRL(@"触控布局") size:15 weight:UIFontWeightSemibold
                               color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.canvasStatus.lineBreakMode = NSLineBreakByTruncatingTail;
-    self.undoTool = [self canvasTool:@"arrow.uturn.backward" label:@"撤销" action:@selector(undoTapped)];
-    self.redoTool = [self canvasTool:@"arrow.uturn.forward" label:@"重做" action:@selector(redoTapped)];
-    UIButton *keyboardTool = [self canvasTool:@"keyboard" label:@"编辑系统键盘按钮位置"
+    self.undoTool = [self canvasTool:@"arrow.uturn.backward" label:NCLRL(@"撤销") action:@selector(undoTapped)];
+    self.redoTool = [self canvasTool:@"arrow.uturn.forward" label:NCLRL(@"重做") action:@selector(redoTapped)];
+    UIButton *keyboardTool = [self canvasTool:@"keyboard" label:NCLRL(@"编辑系统键盘按钮位置")
                                        action:@selector(editKeyboardOverlay)];
-    self.gridTool = [self canvasTool:@"grid" label:@"显示或隐藏网格" action:@selector(toggleGrid)];
-    self.canvasClose = [self canvasTool:@"arrow.up.left.and.arrow.down.right" label:@"全屏编辑" action:@selector(toggleCanvas)];
-    UIButton *more = [self canvasTool:@"ellipsis" label:@"更多布局操作" action:NULL];
+    self.gridTool = [self canvasTool:@"grid" label:NCLRL(@"显示或隐藏网格") action:@selector(toggleGrid)];
+    self.canvasClose = [self canvasTool:@"arrow.up.left.and.arrow.down.right" label:NCLRL(@"全屏编辑") action:@selector(toggleCanvas)];
+    UIButton *more = [self canvasTool:@"ellipsis" label:NCLRL(@"更多布局操作") action:NULL];
     __weak typeof(self) weakEditor = self;
     more.menu = [UIMenu menuWithChildren:@[
-        [UIAction actionWithTitle:@"添加触控键" image:[UIImage systemImageNamed:@"plus"] identifier:nil
+        [UIAction actionWithTitle:NCLRL(@"添加触控键") image:[UIImage systemImageNamed:@"plus"] identifier:nil
                          handler:^(__kindof UIAction *action) { [weakEditor addKeyTapped]; }],
-        [UIAction actionWithTitle:@"导入布局" image:[UIImage systemImageNamed:@"square.and.arrow.down"] identifier:nil
+        [UIAction actionWithTitle:NCLRL(@"导入布局") image:[UIImage systemImageNamed:@"square.and.arrow.down"] identifier:nil
                          handler:^(__kindof UIAction *action) { [weakEditor importKeymap]; }],
-        [UIAction actionWithTitle:@"导出布局" image:[UIImage systemImageNamed:@"square.and.arrow.up"] identifier:nil
+        [UIAction actionWithTitle:NCLRL(@"导出布局") image:[UIImage systemImageNamed:@"square.and.arrow.up"] identifier:nil
                          handler:^(__kindof UIAction *action) { [weakEditor exportKeymap]; }],
-        [UIAction actionWithTitle:@"重置布局" image:[UIImage systemImageNamed:@"arrow.counterclockwise"] identifier:nil
+        [UIAction actionWithTitle:NCLRL(@"重置布局") image:[UIImage systemImageNamed:@"arrow.counterclockwise"] identifier:nil
                          handler:^(__kindof UIAction *action) { [weakEditor resetLayoutTapped]; }],
     ]];
     more.showsMenuAsPrimaryAction = YES;
-    UIButton *addKeyTool = [self canvasTool:@"plus" label:@"添加触控键" action:@selector(addKeyTapped)];
+    UIButton *addKeyTool = [self canvasTool:@"plus" label:NCLRL(@"添加触控键") action:@selector(addKeyTapped)];
     UIStackView *toolbar = [[UIStackView alloc] initWithArrangedSubviews:
         @[self.canvasStatus, self.undoTool, self.redoTool, addKeyTool, keyboardTool,
           self.gridTool, self.canvasClose, more]];
@@ -6605,10 +6640,10 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.preview.backgroundColor = NCLRSunkenSurface();
     self.preview.layer.cornerRadius = 12.0;
     self.preview.clipsToBounds = YES;
-    self.layoutScreenControl = [[UISegmentedControl alloc] initWithItems:@[@"游戏内", @"背包", @"暂停"]];
+    self.layoutScreenControl = [[UISegmentedControl alloc] initWithItems:@[NCLRL(@"游戏内"), NCLRL(@"背包"), NCLRL(@"暂停")]];
     self.layoutScreenControl.translatesAutoresizingMaskIntoConstraints = NO;
     self.layoutScreenControl.selectedSegmentIndex = 0;
-    self.layoutScreenControl.accessibilityLabel = @"选择触控布局界面";
+    self.layoutScreenControl.accessibilityLabel = NCLRL(@"选择触控布局界面");
     [self.layoutScreenControl addTarget:self action:@selector(layoutScreenChanged)
                        forControlEvents:UIControlEventValueChanged];
     [previewCard addSubview:toolbar];
@@ -6657,12 +6692,12 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 
     [self refreshPreviewButtons];
     UIView *keyCard = [self card];
-    self.keyEditTitle = [self label:@"选择画布上的按键"
+    self.keyEditTitle = [self label:NCLRL(@"选择画布上的按键")
                                size:13.0 weight:UIFontWeightSemibold
                               color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
-    UILabel *keySizeLabel = [self label:@"高度" size:12.0 weight:UIFontWeightSemibold
+    UILabel *keySizeLabel = [self label:NCLRL(@"高度") size:12.0 weight:UIFontWeightSemibold
                                   color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
-    UILabel *keyWidthLabel = [self label:@"宽度" size:12.0 weight:UIFontWeightSemibold
+    UILabel *keyWidthLabel = [self label:NCLRL(@"宽度") size:12.0 weight:UIFontWeightSemibold
                                    color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.keyWidthSlider = [[UISlider alloc] init];
     self.keyWidthSlider.minimumValue = 0.045f;
@@ -6706,11 +6741,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     keySizeRow.axis = UILayoutConstraintAxisHorizontal;
     keySizeRow.spacing = 10.0;
     keySizeRow.alignment = UIStackViewAlignmentCenter;
-    UILabel *keyVisibleLabel = [self label:@"显示" size:12.0 weight:UIFontWeightSemibold
+    UILabel *keyVisibleLabel = [self label:NCLRL(@"显示") size:12.0 weight:UIFontWeightSemibold
                                     color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.keyVisibleSwitch = [[UISwitch alloc] init];
     self.keyVisibleSwitch.enabled = NO;
-    self.keyVisibleSwitch.accessibilityLabel = @"在游戏中显示此按键";
+    self.keyVisibleSwitch.accessibilityLabel = NCLRL(@"在游戏中显示此按键");
     [self.keyVisibleSwitch addTarget:self action:@selector(keyVisibleChanged:)
                      forControlEvents:UIControlEventValueChanged];
     UIStackView *keyVisibleRow = [[UIStackView alloc] initWithArrangedSubviews:
@@ -6718,17 +6753,17 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     keyVisibleRow.axis = UILayoutConstraintAxisHorizontal;
     keyVisibleRow.alignment = UIStackViewAlignmentCenter;
     keyVisibleRow.spacing = 6;
-    self.triggerControl = [[UISegmentedControl alloc] initWithItems:@[@"点按", @"切换"]];
-    self.triggerControl.accessibilityLabel = @"按键触发方式";
+    self.triggerControl = [[UISegmentedControl alloc] initWithItems:@[NCLRL(@"点按"), NCLRL(@"切换")]];
+    self.triggerControl.accessibilityLabel = NCLRL(@"按键触发方式");
     self.triggerControl.enabled = NO;
     self.triggerControl.selectedSegmentIndex = 0;
     [self.triggerControl addTarget:self action:@selector(triggerChanged:) forControlEvents:UIControlEventValueChanged];
-    UILabel *swipeThroughLabel = [self label:@"穿透滑屏" size:12.0 weight:UIFontWeightSemibold
+    UILabel *swipeThroughLabel = [self label:NCLRL(@"穿透滑屏") size:12.0 weight:UIFontWeightSemibold
                                          color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     self.swipeThroughSwitch = [[UISwitch alloc] init];
     self.swipeThroughSwitch.enabled = NO;
     self.swipeThroughSwitch.onTintColor = NCLRAccent();
-    self.swipeThroughSwitch.accessibilityLabel = @"允许拖动穿过此按键转动视角";
+    self.swipeThroughSwitch.accessibilityLabel = NCLRL(@"允许拖动穿过此按键转动视角");
     [self.swipeThroughSwitch addTarget:self action:@selector(swipeThroughChanged:)
                       forControlEvents:UIControlEventValueChanged];
     UIStackView *swipeThroughRow = [[UIStackView alloc] initWithArrangedSubviews:
@@ -6736,12 +6771,12 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     swipeThroughRow.axis = UILayoutConstraintAxisHorizontal;
     swipeThroughRow.alignment = UIStackViewAlignmentCenter;
     swipeThroughRow.spacing = 8;
-    UILabel *inspectorTitle = [self eyebrow:@"选中按键"];
+    UILabel *inspectorTitle = [self eyebrow:NCLRL(@"选中按键")];
     inspectorTitle.textColor = NCLRAccent();
     self.keyEditTitle.numberOfLines = 1;
     [self.keyEditTitle setContentCompressionResistancePriority:UILayoutPriorityDefaultLow
                                                       forAxis:UILayoutConstraintAxisHorizontal];
-    self.deleteKeyButton = [self button:@"删除按键" action:@selector(deleteSelectedKey) primary:NO];
+    self.deleteKeyButton = [self button:NCLRL(@"删除按键") action:@selector(deleteSelectedKey) primary:NO];
     self.deleteKeyButton.enabled = NO;
     [self.deleteKeyButton setTitleColor:NCLRDarkMode ? [UIColor colorWithRed:1 green:0.57 blue:0.57 alpha:1]
                                                    : [UIColor colorWithRed:0.62 green:0.12 blue:0.17 alpha:1]
@@ -6754,7 +6789,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         slider.minimumValue = 0.025;
         slider.maximumValue = 0.975;
         slider.enabled = NO;
-        slider.accessibilityLabel = [axis stringByAppendingString:@" 坐标"];
+        slider.accessibilityLabel = [axis stringByAppendingString:NCLRL(@" 坐标")];
         slider.minimumTrackTintColor = NCLRAccent();
         [slider addTarget:self action:@selector(keySizeEditingStarted) forControlEvents:UIControlEventTouchDown];
         [slider addTarget:self action:@selector(keySizeEditingFinished)
@@ -6786,13 +6821,13 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.editorWorkspace.axis = UILayoutConstraintAxisVertical;
     self.editorWorkspace.spacing = 12;
     [self.stack addArrangedSubview:self.editorWorkspace];
-    UIButton *keyboardLayout = [self button:@"编辑系统键盘按钮位置"
+    UIButton *keyboardLayout = [self button:NCLRL(@"编辑系统键盘按钮位置")
                                      action:@selector(editKeyboardOverlay) primary:NO];
     [self.stack addArrangedSubview:keyboardLayout];
     [self.stack addArrangedSubview:menu];
 
-    UIButton *save = [self button:@"保存" action:@selector(saveKeymap) primary:YES];
-    UIButton *exit = [self button:@"退出" action:@selector(exitKeymap) primary:NO];
+    UIButton *save = [self button:NCLRL(@"保存") action:@selector(saveKeymap) primary:YES];
+    UIButton *exit = [self button:NCLRL(@"退出") action:@selector(exitKeymap) primary:NO];
     UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[save, exit]];
     actions.axis = UILayoutConstraintAxisHorizontal;
     actions.spacing = 10.0;
@@ -6823,7 +6858,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
             knob.backgroundColor = NCLRAccent();
             knob.layer.cornerRadius = 8.0;
             [button addSubview:knob];
-            UILabel *caption = [self label:@"移动" size:9.0 weight:UIFontWeightSemibold
+            UILabel *caption = [self label:NCLRL(@"移动") size:9.0 weight:UIFontWeightSemibold
                                          color:NCLRColor(0.92, 0.92, 0.92, 1.0)];
             caption.tag = 992;
             caption.textAlignment = NSTextAlignmentCenter;
@@ -6833,10 +6868,10 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         } else {
             NSString *binding = [NCLRKeymap.shared labelForCanvasKey:key];
             button.accessibilityLabel = binding;
-            NSString *caption = [binding isEqualToString:@"MouseLeft"] ? @"左键"
-                : [binding isEqualToString:@"MouseRight"] ? @"右键"
-                : [binding isEqualToString:@"MouseMiddle"] ? @"中键"
-                : [binding isEqualToString:@"Space"] ? @"空格" : binding;
+            NSString *caption = [binding isEqualToString:@"MouseLeft"] ? NCLRL(@"左键")
+                : [binding isEqualToString:@"MouseRight"] ? NCLRL(@"右键")
+                : [binding isEqualToString:@"MouseMiddle"] ? NCLRL(@"中键")
+                : [binding isEqualToString:@"Space"] ? NCLRL(@"空格") : NCLRL(binding);
             [button setTitle:caption forState:UIControlStateNormal];
             [button setTitleColor:NCLRColor(0.04, 0.04, 0.04, 1.0) forState:UIControlStateNormal];
             button.titleLabel.font = [UIFont monospacedSystemFontOfSize:11.0 weight:UIFontWeightBold];
@@ -6884,12 +6919,12 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.undoTool.enabled = self.undoStack.count > 0;
     self.redoTool.enabled = self.redoStack.count > 0;
     self.gridTool.tintColor = self.grid.hidden ? NCLRColor(0.94, 0.94, 0.94, 1.0) : NCLRAccent();
-    self.gridTool.accessibilityValue = self.grid.hidden ? @"已隐藏" : @"已显示";
+    self.gridTool.accessibilityValue = self.grid.hidden ? NCLRL(@"已隐藏") : NCLRL(@"已显示");
 }
 
 - (void)toggleMenu {
     self.touchSettings.hidden = !self.touchSettings.hidden;
-    [self.menuToggle setTitle:(self.touchSettings.hidden ? @"触控设置  ▾" : @"触控设置  ▴")
+    [self.menuToggle setTitle:(self.touchSettings.hidden ? NCLRL(@"触控设置  ▾") : NCLRL(@"触控设置  ▴"))
                      forState:UIControlStateNormal];
 }
 
@@ -7006,7 +7041,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         [button setTitleColor:keyInk forState:UIControlStateNormal];
         button.titleLabel.adjustsFontSizeToFitWidth = YES;
         button.titleLabel.minimumScaleFactor = 0.65;
-        button.accessibilityValue = hidden ? @"游戏中隐藏" : @"游戏中显示";
+        button.accessibilityValue = hidden ? NCLRL(@"游戏中隐藏") : NCLRL(@"游戏中显示");
         button.layer.cornerRadius = move ? size / 2.0 : 8.0;
         UIView *knob = [button viewWithTag:991];
         UILabel *caption = (UILabel *)[button viewWithTag:992];
@@ -7047,8 +7082,8 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.keyWidthSlider.enabled = key.length > 0;
     self.keyVisibleSwitch.on = key.length > 0 && ![NCLRKeymap.shared isHidden:key];
     NSString *caption = key.length ? [self.previewButtons[key] titleForState:UIControlStateNormal] : nil;
-    self.keyEditTitle.text = key.length > 0 ? (caption ?: @"移动摇杆") : @"选择画布上的按键";
-    self.canvasStatus.text = caption ?: @"触控布局";
+    self.keyEditTitle.text = key.length > 0 ? (caption ?: NCLRL(@"移动摇杆")) : NCLRL(@"选择画布上的按键");
+    self.canvasStatus.text = caption ?: NCLRL(@"触控布局");
     [self updateCoordinateReadout];
     [self updateCanvasTools];
     [self.preview setNeedsLayout];
@@ -7317,11 +7352,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 }
 
 - (void)resetLayoutTapped {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"重置布局"
-                                                                   message:@"当前预设的位置和显隐会被恢复为默认值。"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"重置布局")
+                                                                   message:NCLRL(@"当前预设的位置和显隐会被恢复为默认值。")
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"重置" style:UIAlertActionStyleDestructive
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"重置") style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *action) {
         NSDictionary *before = [self keyLayoutSnapshot];
         [NCLRKeymap.shared resetLayout];
@@ -7421,12 +7456,12 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     if (ok) {
         [NCLRKeymap.shared load];
     }
-    NSString *message = ok ? @"已导入，退出触控编辑再进入即可看到新布局。"
-                           : (error.localizedDescription ?: @"请选择 keypad 布局 JSON。");
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:ok ? @"导入成功" : @"导入失败"
+    NSString *message = ok ? NCLRL(@"已导入，退出触控编辑再进入即可看到新布局。")
+                           : (error.localizedDescription ?: NCLRL(@"请选择 keypad 布局 JSON。"));
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:ok ? NCLRL(@"导入成功") : NCLRL(@"导入失败")
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -7462,7 +7497,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 }
 
 - (void)addKeyTapped {
-    [NCLRKeyPickerController presentFrom:self title:@"添加触控键" onPick:^(NSString *picked) {
+    [NCLRKeyPickerController presentFrom:self title:NCLRL(@"添加触控键") onPick:^(NSString *picked) {
         NSString *keyId = [picked isEqualToString:@"键盘"] ? @"keyboard" : picked;
         NSString *label = [keyId isEqualToString:@"keyboard"] ? @"系统键盘" : picked;
         NSDictionary *before = [self keyLayoutSnapshot];
@@ -7483,9 +7518,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     NSArray<NSString *> *keys = @[@"move", @"jump", @"sneak", @"sprint", @"attack",
                                   @"use", @"inventory", @"chat", @"pause", @"settings",
                                   @"debug", @"perspective", @"offhand", @"shield", @"keyboard"];
-    NSArray<NSString *> *names = @[@"移动摇杆", @"跳跃", @"潜行", @"冲刺", @"攻击",
-                                   @"使用", @"背包", @"聊天", @"暂停", @"触控设置",
-                                   @"调试", @"视角", @"副手", @"盾牌", @"系统键盘"];
+    NSArray<NSString *> *names = @[NCLRL(@"移动摇杆"), NCLRL(@"跳跃"), NCLRL(@"潜行"), NCLRL(@"冲刺"), NCLRL(@"攻击"),
+                                   NCLRL(@"使用"), NCLRL(@"背包"), NCLRL(@"聊天"), NCLRL(@"暂停"), NCLRL(@"触控设置"),
+                                   NCLRL(@"调试"), NCLRL(@"视角"), NCLRL(@"副手"), NCLRL(@"盾牌"), NCLRL(@"系统键盘")];
     if (sender.tag < 0 || sender.tag >= (NSInteger)keys.count) {
         return;
     }
@@ -7531,7 +7566,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     }
     NSString *symbol = self.canvasFullscreen ? @"arrow.down.right.and.arrow.up.left" : @"arrow.up.left.and.arrow.down.right";
     [self.canvasClose setImage:[UIImage systemImageNamed:symbol] forState:UIControlStateNormal];
-    self.canvasClose.accessibilityLabel = self.canvasFullscreen ? @"退出全屏" : @"全屏编辑";
+    self.canvasClose.accessibilityLabel = self.canvasFullscreen ? NCLRL(@"退出全屏") : NCLRL(@"全屏编辑");
     [self.preview setNeedsLayout];
     self.scroll.scrollEnabled = !self.canvasFullscreen;
     if (self.canvasFullscreen) [self.scroll setContentOffset:CGPointZero animated:NO];
@@ -7576,11 +7611,11 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     NCLRKeymap.shared.buttonStyle = self.styleControl.selectedSegmentIndex;
     NCLRKeymap.shared.iconLabels = self.iconLabelsSwitch.on;
     [NCLRKeymap.shared save];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"已保存"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"已保存")
                                                                    message:[NSString stringWithFormat:
-                                                                    @"触控界面已写入：\n%@", NCLRKeymap.shared.path]
+                                                                    NCLRL(@"触控界面已写入：\n%@"), NCLRKeymap.shared.path]
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -7632,8 +7667,8 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
                 CGRectGetMidY(button) - size / 2, size, size)];
         } else if (width >= 8 && height >= 8) {
             NSString *binding = layout.bindings[key];
-            NSString *title = [@{@"MouseLeft": @"左键", @"MouseRight": @"右键",
-                @"MouseMiddle": @"中键", @"Space": @"空格"} objectForKey:binding] ?: binding;
+            NSString *title = [@{@"MouseLeft": NCLRL(@"左键"), @"MouseRight": NCLRL(@"右键"),
+                @"MouseMiddle": NCLRL(@"中键"), @"Space": NCLRL(@"空格")} objectForKey:binding] ?: binding;
             NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
             paragraph.alignment = NSTextAlignmentCenter;
             paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -7679,18 +7714,18 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
-    UILabel *title = [self label:@"触控" size:28.0 weight:UIFontWeightBold
+    UILabel *title = [self label:NCLRL(@"触控") size:28.0 weight:UIFontWeightBold
                            color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
     [self.stack addArrangedSubview:title];
 
-    self.controllerControl = [self selectorWithItems:@[@"touchpad（推荐）", @"keypad"]
-                                               label:@"触控控制器" action:@selector(controllerChanged:)];
+    self.controllerControl = [self selectorWithItems:@[NCLRL(@"touchpad（推荐）"), @"keypad"]
+                                               label:NCLRL(@"触控控制器") action:@selector(controllerChanged:)];
     self.controllerControl.apportionsSegmentWidthsByContent = YES;
-    self.movementControl = [self selectorWithItems:@[@"摇杆", @"十字键"]
-                                             label:@"移动方式" action:@selector(touchpadModeChanged:)];
-    self.interactionControl = [self selectorWithItems:@[@"准心", @"触摸"]
-                                                label:@"交互方式" action:@selector(touchpadModeChanged:)];
+    self.movementControl = [self selectorWithItems:@[NCLRL(@"摇杆"), NCLRL(@"十字键")]
+                                             label:NCLRL(@"移动方式") action:@selector(touchpadModeChanged:)];
+    self.interactionControl = [self selectorWithItems:@[NCLRL(@"准心"), NCLRL(@"触摸")]
+                                                label:NCLRL(@"交互方式") action:@selector(touchpadModeChanged:)];
     self.modeOptions = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self selectorGroup:self.movementControl], [self selectorGroup:self.interactionControl]
     ]];
@@ -7714,9 +7749,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         aspect,
         self.previewHeightLimit,
     ]];
-    UILabel *previewTitle = [self label:@"当前布局" size:15.0 weight:UIFontWeightSemibold
+    UILabel *previewTitle = [self label:NCLRL(@"当前布局") size:15.0 weight:UIFontWeightSemibold
                                  color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
-    UIButton *edit = [self button:@"编辑布局" action:@selector(openLayoutEditor) primary:YES];
+    UIButton *edit = [self button:NCLRL(@"编辑布局") action:@selector(openLayoutEditor) primary:YES];
     [edit.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
     [edit.widthAnchor constraintGreaterThanOrEqualToConstant:108].active = YES;
     [edit setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -7728,7 +7763,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.touchpadOpacitySliders = [NSMutableDictionary dictionary];
     self.touchpadOpacityValues = [NSMutableDictionary dictionary];
     NSMutableArray<UIView *> *opacityOptions = [NSMutableArray array];
-    [opacityOptions addObject:[self label:@"场景不透明度" size:14.0 weight:UIFontWeightSemibold
+    [opacityOptions addObject:[self label:NCLRL(@"场景不透明度") size:14.0 weight:UIFontWeightSemibold
                                    color:NCLRColor(0.94, 0.94, 0.94, 1.0)]];
     NSArray<NSString *> *sceneTitles = NCLRTouchpadSceneTitles();
     NSArray<NSString *> *sceneIdentifiers = NCLRTouchpadSceneIdentifiers();
@@ -7739,7 +7774,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         slider.maximumValue = 1.0f;
         slider.tag = (NSInteger)index;
         slider.accessibilityIdentifier = [NSString stringWithFormat:@"nclr.touchpad.opacity.%@", scene];
-        slider.accessibilityLabel = [NSString stringWithFormat:@"%@触控不透明度",
+        slider.accessibilityLabel = [NSString stringWithFormat:NCLRL(@"%@触控不透明度"),
                                       index < sceneTitles.count ? sceneTitles[index] : scene];
         slider.minimumTrackTintColor = NCLRColor(0.95, 0.95, 0.95, 1.0);
         [slider addTarget:self action:@selector(touchpadOpacityChanged:)
@@ -7750,7 +7785,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         UILabel *value = [self label:@"100%" size:11.0 weight:UIFontWeightSemibold
                                color:NCLRColor(0.95, 0.95, 0.95, 1.0)];
         value.textAlignment = NSTextAlignmentRight;
-        value.accessibilityLabel = [NSString stringWithFormat:@"%@不透明度百分比",
+        value.accessibilityLabel = [NSString stringWithFormat:NCLRL(@"%@不透明度百分比"),
                                      index < sceneTitles.count ? sceneTitles[index] : scene];
         [value.widthAnchor constraintEqualToConstant:48.0].active = YES;
         self.touchpadOpacitySliders[scene] = slider;
@@ -7772,13 +7807,13 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     opacityGroup.axis = UILayoutConstraintAxisVertical;
     opacityGroup.spacing = 6;
     self.touchpadOpacityOptions = opacityGroup;
-    UILabel *sensitivityTitle = [self label:@"视角灵敏度" size:14.0 weight:UIFontWeightSemibold
+    UILabel *sensitivityTitle = [self label:NCLRL(@"视角灵敏度") size:14.0 weight:UIFontWeightSemibold
                                       color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
     sensitivityTitle.isAccessibilityElement = NO;
     self.touchSensitivitySlider = [[UISlider alloc] init];
     self.touchSensitivitySlider.minimumValue = 0.5f;
     self.touchSensitivitySlider.maximumValue = 2.0f;
-    self.touchSensitivitySlider.accessibilityLabel = @"触控视角灵敏度";
+    self.touchSensitivitySlider.accessibilityLabel = NCLRL(@"触控视角灵敏度");
     self.touchSensitivitySlider.accessibilityIdentifier = @"nclr.touch.sensitivity";
     self.touchSensitivitySlider.minimumTrackTintColor = NCLRColor(0.95, 0.95, 0.95, 1.0);
     [self.touchSensitivitySlider addTarget:self action:@selector(touchSensitivityChanged:)
@@ -7796,7 +7831,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     sensitivityRow.axis = UILayoutConstraintAxisHorizontal;
     sensitivityRow.spacing = 10.0;
     sensitivityRow.alignment = UIStackViewAlignmentCenter;
-    UILabel *sensitivityHint = [self label:@"拖动场景时的视角转速，可调 50%～200%；100% 为默认，调低更便于精细瞄准。"
+    UILabel *sensitivityHint = [self label:NCLRL(@"拖动场景时的视角转速，可调 50%～200%；100% 为默认，调低更便于精细瞄准。")
                                       size:11.0 weight:UIFontWeightRegular
                                      color:NCLRColor(0.58, 0.58, 0.58, 1.0)];
     sensitivityHint.numberOfLines = 0;
@@ -7808,7 +7843,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     self.sensitivityOptions = sensitivityOptions;
     [self.controllerOptions addArrangedSubview:sensitivityOptions];
     self.previewSceneControl = [self selectorWithItems:NCLRTouchpadSceneTitles()
-                                                 label:@"预览场景" action:@selector(previewSceneChanged)];
+                                                 label:NCLRL(@"预览场景") action:@selector(previewSceneChanged)];
     self.previewSceneControl.selectedSegmentIndex = 0;
     UIView *previewCard = [self touchCardWithContents:@[
         previewHeader, self.previewSceneControl, self.previewSlot, self.touchpadOpacityOptions
@@ -8060,7 +8095,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         preview.contentMode = UIViewContentModeRedraw;
         preview.backgroundColor = NCLRSunkenSurface();
         preview.isAccessibilityElement = YES;
-        preview.accessibilityLabel = @"游戏内触控布局预览";
+        preview.accessibilityLabel = NCLRL(@"游戏内触控布局预览");
         preview.accessibilityTraits = UIAccessibilityTraitImage;
     }
     preview.userInteractionEnabled = NO;
@@ -8082,9 +8117,9 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 }
 
 - (void)showTouchError:(NSError *)error {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"无法保存触控布局"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"无法保存触控布局")
         message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
 
@@ -8199,7 +8234,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
     NSTimeInterval age = -modified.timeIntervalSinceNow;
     if (cached && modified && age >= 0 && age < 6 * 60 * 60) return cached;
 
-    report(@"读取 Mojang 版本清单…", 0.01);
+    report(NCLRL(@"读取 Mojang 版本清单…"), 0.01);
     NSURL *manifestURL = [NSURL URLWithString:@"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"];
     NSError *problem = nil;
     NSData *manifestData = [self.downloader fetchResource:manifestURL toPath:nil sha1:nil size:nil
@@ -8211,7 +8246,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         NSString *expected = NCLRString(entry[@"sha1"]);
         NSString *address = NCLRString(entry[@"url"]);
         if (!NCLRIsResourceSHA1(expected) || !address.length) break;
-        report(@"读取 26.3 版本信息…", 0.02);
+        report(NCLRL(@"读取 26.3 版本信息…"), 0.02);
         NSData *versionData = [self.downloader fetchResource:[NSURL URLWithString:address] toPath:nil
                         sha1:expected size:nil preferMirror:NO usedMirror:NULL progress:nil error:&problem];
         NSDictionary *version = NCLRParseResourceVersion(versionData);
@@ -8224,10 +8259,10 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
 
     if (cached && !self.cancelRequested) {
         NCLRLog(@"resource metadata: reused validated 26.3 cache (%@)", problem.localizedDescription ?: @"invalid version data");
-        report(@"暂时无法刷新版本信息，使用已校验的缓存…", 0.02);
+        report(NCLRL(@"暂时无法刷新版本信息，使用已校验的缓存…"), 0.02);
         return cached;
     }
-    if (error) *error = problem.localizedDescription ?: @"Mojang 版本清单或 26.3 版本信息无效";
+    if (error) *error = problem.localizedDescription ?: NCLRL(@"Mojang 版本清单或 26.3 版本信息无效");
     return nil;
 }
 
@@ -8237,7 +8272,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
     NSString *name = path.lastPathComponent;
     NSString *hash = metadata[@"sha1"];
     NSNumber *size = metadata[@"size"];
-    report([NSString stringWithFormat:@"校验本地 %@…", name], startValue);
+    report([NSString stringWithFormat:NCLRL(@"校验本地 %@…"), name], startValue);
     NSData *cached = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
     if (NCLRResourceDataMatches(cached, hash, size)) return cached;
 
@@ -8257,14 +8292,14 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         previousHost = host;
         if (!sourceChanged && now - lastReport < 0.25) return;
         lastReport = now;
-        NSString *source = [host isEqualToString:@"bmclapi2.bangbang93.com"] ? @"BMCLAPI" : @"官方";
+        NSString *source = [host isEqualToString:@"bmclapi2.bangbang93.com"] ? @"BMCLAPI" : NCLRL(@"官方");
         NSString *line;
         if (bytes == size.unsignedLongLongValue) {
-            line = [NSString stringWithFormat:@"校验并保存 %@…", name];
+            line = [NSString stringWithFormat:NCLRL(@"校验并保存 %@…"), name];
         } else if (now - lastChange >= 4.0) {
-            line = [NSString stringWithFormat:@"等待 %@ 响应 · %@", source, name];
+            line = [NSString stringWithFormat:NCLRL(@"等待 %@ 响应 · %@"), source, name];
         } else {
-            line = [NSString stringWithFormat:@"下载 %@ · %@ / %@ · %@", name, NCLRDownloadByteCount(bytes),
+            line = [NSString stringWithFormat:NCLRL(@"下载 %@ · %@ / %@ · %@"), name, NCLRDownloadByteCount(bytes),
                     NCLRDownloadByteCount(size.unsignedLongLongValue), source];
         }
         double fraction = (double)bytes / size.unsignedLongLongValue;
@@ -8287,7 +8322,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
     BOOL preferMirror = [NSUserDefaults.standardUserDefaults boolForKey:kNCLRResourceMirrorKey];
     NSInteger concurrency = NCLRResourceDownloadConcurrency();
     self.progressValue = 0;
-    self.lastLine = @"准备游戏资源";
+    self.lastLine = NCLRL(@"准备游戏资源");
     self.downloader = [[NCLRResourceDownloader alloc] initWithConcurrency:concurrency];
 
     dispatch_async(_queue, ^{
@@ -8296,11 +8331,11 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
             self.downloader = nil;
             if (error && !self.cancelRequested) NCLRLog(@"resource preparation failed: %@", error);
             dispatch_async(dispatch_get_main_queue(), ^{
-                NSString *result = self.cancelRequested ? @"下载已取消" : error;
+                NSString *result = self.cancelRequested ? NCLRL(@"下载已取消") : error;
                 UIApplication.sharedApplication.idleTimerDisabled = NO;
                 self.cancellable = NO;
                 self.preparing = NO;
-                self.lastLine = result ?: @"资源准备完成";
+                self.lastLine = result ?: NCLRL(@"资源准备完成");
                 if (!result) self.progressValue = 1.0;
                 [[NSNotificationCenter defaultCenter] postNotificationName:NCLRPrepareFinishedNotification
                                                                     object:self userInfo:@{@"status": self.lastLine}];
@@ -8342,7 +8377,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         id index = [NSJSONSerialization JSONObjectWithData:indexData options:0 error:nil];
         NSDictionary *objectsMap = [index isKindOfClass:NSDictionary.class] ? index[@"objects"] : nil;
         if (![objectsMap isKindOfClass:NSDictionary.class] || objectsMap.count == 0) {
-            finish(@"资源索引缺少资源列表");
+            finish(NCLRL(@"资源索引缺少资源列表"));
             return;
         }
         NSArray<NSString *> *names = [objectsMap.allKeys sortedArrayUsingSelector:@selector(compare:)];
@@ -8354,7 +8389,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
             if (!NCLRIsResourceSHA1(hash) || ![size isKindOfClass:NSNumber.class] ||
                 size.longLongValue < 0 || size.unsignedLongLongValue > UINT32_MAX ||
                 (sizes[hash] && ![sizes[hash] isEqualToNumber:size])) {
-                finish(@"资源索引中的校验值或文件大小无效");
+                finish(NCLRL(@"资源索引中的校验值或文件大小无效"));
                 return;
             }
             sizes[hash] = size;
@@ -8369,10 +8404,10 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         NSTimeInterval lastScanReport = 0;
         for (NSString *hash in sizes) {
             @autoreleasepool {
-                if (self.cancelRequested) { finish(@"下载已取消"); return; }
+                if (self.cancelRequested) { finish(NCLRL(@"下载已取消")); return; }
                 NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
                 if (now - lastScanReport >= 0.25) {
-                    report([NSString stringWithFormat:@"校验本地资源缓存 %lu/%lu…",
+                    report([NSString stringWithFormat:NCLRL(@"校验本地资源缓存 %lu/%lu…"),
                             (unsigned long)scanned, (unsigned long)sizes.count], 0.09);
                     lastScanReport = now;
                 }
@@ -8416,15 +8451,15 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
                 lastSampleBytes = wireBytes;
             }
             float fraction = expectedBytes ? (double)(bytesOnDisk + transferred) / expectedBytes : (double)done / sizes.count;
-            NSString *activity = now - lastByteAt >= 4.0 ? @"等待服务器数据" : @"连接服务器";
+            NSString *activity = now - lastByteAt >= 4.0 ? NCLRL(@"等待服务器数据") : NCLRL(@"连接服务器");
             if (now - lastByteAt < 4.0 && wireBytes > 0 && speed >= 1.0) {
                 activity = [NSString stringWithFormat:@"%@/s", NCLRDownloadByteCount((unsigned long long)speed)];
             }
             NSString *line = [NSString stringWithFormat:@"%@ %lu/%lu · %@ · %.1f%%",
-                    retrying ? @"补下载资源" : @"下载资源", (unsigned long)done,
+                    retrying ? NCLRL(@"补下载资源") : NCLRL(@"下载资源"), (unsigned long)done,
                     (unsigned long)sizes.count, activity, 100.0 * fraction];
             if (preferMirror) {
-                line = [line stringByAppendingFormat:@"\nBMCLAPI %lu / 官方 %lu",
+                line = [line stringByAppendingFormat:NCLRL(@"\nBMCLAPI %lu / 官方 %lu"),
                         (unsigned long)mirrorCount, (unsigned long)officialCount];
             }
             report(line, 0.09 + 0.81 * fraction);
@@ -8496,10 +8531,10 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
             reportAssets(NSProcessInfo.processInfo.systemUptime);
             downloadBatch(failures.allKeys, MIN(4, concurrency));
         }
-        if (self.cancelRequested) { finish(@"下载已取消"); return; }
+        if (self.cancelRequested) { finish(NCLRL(@"下载已取消")); return; }
         if (done != sizes.count) {
-            NSString *reason = lastFailure.localizedDescription ?: @"有资源未完成下载";
-            finish([NSString stringWithFormat:@"已保存 %lu/%lu 个资源。%@。再次启动可继续下载。",
+            NSString *reason = lastFailure.localizedDescription ?: NCLRL(@"有资源未完成下载");
+            finish([NSString stringWithFormat:NCLRL(@"已保存 %lu/%lu 个资源。%@。再次启动可继续下载。"),
                     (unsigned long)done, (unsigned long)sizes.count, reason]);
             return;
         }
@@ -8507,11 +8542,11 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
                 (unsigned long)mirrorCount, (unsigned long)officialCount, (unsigned long)cachedCount);
 
         dispatch_sync(dispatch_get_main_queue(), ^{ self.cancellable = NO; });
-        if (self.cancelRequested) { finish(@"下载已取消"); return; }
+        if (self.cancelRequested) { finish(NCLRL(@"下载已取消")); return; }
 
         // Every table is generated from the player's own client.jar, so the
         // app ships no Mojang-derived data.
-        report(@"生成并组装游戏资源…", 0.90);
+        report(NCLRL(@"生成并组装游戏资源…"), 0.90);
         NSString *destination = out;
         out = [out stringByAppendingString:@".preparing"];
         NSFileManager *files = NSFileManager.defaultManager;
@@ -8531,7 +8566,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         }
         // hzr-device assembles models/data but not the optional 360 MB sound
         // store; copy the official sounds into the finished tree as well.
-        report(@"复制原版音效…", 0.96);
+        report(NCLRL(@"复制原版音效…"), 0.96);
         NSString *soundRoot = [out stringByAppendingPathComponent:@"assets/minecraft"];
         for (NSString *name in names) {
             NSString *dest = nil;
@@ -8556,12 +8591,12 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         }
         if (![[NSFileManager defaultManager] fileExistsAtPath:
                 [out stringByAppendingPathComponent:@"horizon-resources.json"]]) {
-            finish(@"组装完成但资源清单不存在");
+            finish(NCLRL(@"组装完成但资源清单不存在"));
             return;
         }
         if (![files fileExistsAtPath:[soundRoot stringByAppendingPathComponent:@"sounds.json"]] ||
             ![files fileExistsAtPath:[soundRoot stringByAppendingPathComponent:@"sounds"]]) {
-            finish(@"原版音效资源缺失，无法完成安装");
+            finish(NCLRL(@"原版音效资源缺失，无法完成安装"));
             return;
         }
         NSError *publishError = nil;
@@ -8847,6 +8882,10 @@ static CIContext *NCLRTransitionCIContext(void) {
                                              selector:@selector(pageBlurPreferenceChanged:)
                                                  name:NCLRPageTransitionBlurPreferenceChangedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(languagePreferenceChanged:)
+                                                 name:NCLRLanguageDidChangeNotification
+                                               object:nil];
     [self showPage:self.initialPage];
 }
 
@@ -8967,6 +9006,16 @@ static CIContext *NCLRTransitionCIContext(void) {
     }
 }
 
+- (void)languagePreferenceChanged:(NSNotification *)notification {
+    if (self.view.window.rootViewController != self) {
+        return;
+    }
+    NSInteger page = self.page;
+    NCLRRootController *root = [[NCLRRootController alloc] init];
+    root.initialPage = page;
+    self.view.window.rootViewController = root;
+}
+
 - (UIViewController *)controllerForPage:(NSInteger)page {
     UIViewController *controller = nil;
     switch (page) {
@@ -8974,23 +9023,23 @@ static CIContext *NCLRTransitionCIContext(void) {
         case 2: controller = [[NCLRModsController alloc] init]; break;
         case 3: {
             NCLRPackController *c = [[NCLRPackController alloc] init];
-            c.pageTitle = @"光影包";
-            c.pageSubtitle = @"导入和管理本地光影包";
+            c.pageTitle = NCLRL(@"光影包");
+            c.pageSubtitle = NCLRL(@"导入和管理本地光影包");
             c.directoryName = @"shaderpacks";
-            c.emptyText = @"还没有光影包。点击右上角导入 .zip / .hshader，或直接放入 shaderpacks 文件夹。";
+            c.emptyText = NCLRL(@"还没有光影包。点击右上角导入 .zip / .hshader，或直接放入 shaderpacks 文件夹。");
             c.extensions = @[@"zip", @"hshader"];
-            c.noteText = @"目录：Documents/shaderpacks。经典 shaders/ 文件夹、.zip 或 .hshader 都可被 Horizon 读取。";
+            c.noteText = NCLRL(@"目录：Documents/shaderpacks。经典 shaders/ 文件夹、.zip 或 .hshader 都可被 Horizon 读取。");
             controller = c;
             break;
         }
         case 4: {
             NCLRPackController *c = [[NCLRPackController alloc] init];
-            c.pageTitle = @"资源包";
-            c.pageSubtitle = @"导入和管理本地资源包";
+            c.pageTitle = NCLRL(@"资源包");
+            c.pageSubtitle = NCLRL(@"导入和管理本地资源包");
             c.directoryName = @"resourcepacks";
-            c.emptyText = @"还没有资源包。点击右上角导入 .zip，或直接放入 resourcepacks 文件夹。";
+            c.emptyText = NCLRL(@"还没有资源包。点击右上角导入 .zip，或直接放入 resourcepacks 文件夹。");
             c.extensions = @[@"zip"];
-            c.noteText = @"目录：Documents/resourcepacks。导入后在游戏内资源包页面启用。";
+            c.noteText = NCLRL(@"目录：Documents/resourcepacks。导入后在游戏内资源包页面启用。");
             controller = c;
             break;
         }
@@ -9125,8 +9174,8 @@ static CIContext *NCLRTransitionCIContext(void) {
 
 - (void)refreshAccount {
     NSDictionary *account = NCLRAuth.shared.selectedAccount;
-    NSString *name = account[@"name"] ?: @"未登录";
-    NSString *detail = account ? NCLRAccountKind(account) : @"添加账号";
+    NSString *name = account[@"name"] ?: NCLRL(@"未登录");
+    NSString *detail = account ? NCLRAccountKind(account) : NCLRL(@"添加账号");
     NSUInteger revision = ++self.accountAvatarRevision;
     __weak typeof(self) weakSelf = self;
     NCLRLoadAccountPreview(account, ^(UIImage *skin, UIImage *cape, BOOL slim) {
