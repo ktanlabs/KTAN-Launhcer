@@ -1,0 +1,25 @@
+--- a/crates/horizon-guest-stack/src/lib.rs
++++ b/crates/horizon-guest-stack/src/lib.rs
+@@ -112,6 +112,22 @@
+ /// Refuse guest entry when the calling thread's stack reservation is too small.
+ /// Cache the platform query once per thread; the hot path reads only thread-local state.
+ pub fn check_current() -> Result<(), &'static str> {
++    // A host such as LiveContainer runs this app on its own main thread, whose
++    // registered stack size cannot change after the thread starts. The iOS
++    // shell moves the stack pointer onto a 136 MiB region instead, and the
++    // query in `inspect_current` can only see the original reservation, so it
++    // would refuse every guest call on an adequate stack. The shell's answer
++    // is therefore read first.
++    #[cfg(target_os = "ios")]
++    {
++        unsafe extern "C" {
++            fn horizon_ios_guest_stack_installed() -> i32;
++        }
++        // SAFETY: the app defines this symbol; it reads a flag.
++        if unsafe { horizon_ios_guest_stack_installed() } != 0 {
++            return Ok(());
++        }
++    }
+     thread_local! {
+         static CHECK: std::cell::OnceCell<Result<(), &'static str>> = const { std::cell::OnceCell::new() };
+     }

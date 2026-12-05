@@ -148,6 +148,18 @@ else
     exit 1
 fi
 
+# The shell can move the main thread onto a 136 MiB stack, but the thread's
+# registered stack size cannot change. The guest-entry check must accept the
+# installed stack or the engine refuses every wasm call on such a host.
+if apply_horizon_patch --check "$ROOT/patches/ios-guest-stack.patch"; then
+    apply_horizon_patch "$ROOT/patches/ios-guest-stack.patch"
+elif apply_horizon_patch --reverse --check "$ROOT/patches/ios-guest-stack.patch"; then
+    echo "ios-guest-stack already applied"
+else
+    echo "ios-guest-stack does not apply to $PIN" >&2
+    exit 1
+fi
+
 for index in "${!touch_patches[@]}"; do
     patch="${touch_patches[index]}"
     if apply_horizon_patch --check "$ROOT/patches/$patch.patch"; then

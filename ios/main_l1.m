@@ -31,6 +31,7 @@
 #include <malloc/malloc.h>
 #include <sys/mman.h>
 #include <errno.h>
+#include <dispatch/dispatch.h>
 
 extern int horizon_ios_run(const char *resources, const char *game_dir);
 extern void horizon_ios_add_motion(double dx, double dy);
@@ -47,6 +48,16 @@ extern void horizon_ios_set_gamepad_attached(int attached);
 extern void horizon_ios_text_commit(const char *text);
 extern void horizon_ios_set_text_input_hooks(void (*begin)(void), void (*end)(void));
 extern void horizon_ios_touch(uint64_t touch_id, int phase, double x, double y);
+
+// One translation unit, and C requires a declaration before a call: the
+// diagnostics below are used by the early engine-start path.
+static void NCLRLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+
+// Game liveness: the display link the launcher starts before the engine bumps
+// this once per displayed frame from the main thread, and a timer on another
+// queue notices when it stops.
+static _Atomic uint64_t NCLREngineFrameTicks = 0;
+static _Atomic int NCLREngineRunActive = 0;
 
 static BOOL NCLRPointerLockWanted = NO;
 static BOOL NCLRHardwareGameActive = NO;
@@ -73,6 +84,56 @@ static size_t NCLRBigStackSize = 0;
 // Original stack pointer saved before switching, so an abnormal exit (ObjC/C++
 // exception) can restore it even when the frame's locals are unreachable.
 static void *NCLRSavedStackPointer = NULL;
+
+/// Reads 1 while the engine runs on the stack this shell installed.
+///
+/// `horizon-guest-stack` refuses to enter guest code unless the calling thread
+/// reports 136 MiB of stack, and that answer comes from the thread's registered
+/// stack size, which cannot change after the thread starts. A host such as
+/// LiveContainer runs this app on a 1 MB main thread, so the engine would keep
+/// refusing every wasm call even after the stack pointer was moved onto a big
+/// enough region. The engine asks this while checking; the shell answers with
+/// the state it actually installed.
+int horizon_ios_guest_stack_installed(void) {
+    return NCLRSavedStackPointer != NULL ? 1 : 0;
+}
+
+/// A frozen game still shows its last frame and nothing else reports it. While
+/// the engine runs, a timer on its own queue compares the display link's frame
+/// count: when the main thread stops servicing the run loop the count stops
+/// moving, and the next lines of the startup log say so instead of the log
+/// simply ending at the last stage line.
+static void NCLRStartStallWatchdog(void) {
+    static BOOL started;
+    if (started) return;
+    started = YES;
+    dispatch_queue_t queue = dispatch_queue_create("ktan.stall-watchdog", DISPATCH_QUEUE_SERIAL);
+    dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
+    dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 5ull * NSEC_PER_SEC),
+                              5ull * NSEC_PER_SEC, NSEC_PER_SEC);
+    dispatch_source_set_event_handler(timer, ^{
+        static uint64_t previous;
+        static BOOL stalled;
+        if (!NCLREngineRunActive) {
+            stalled = NO;
+            return;
+        }
+        uint64_t ticks = NCLREngineFrameTicks;
+        if (ticks == previous) {
+            if (!stalled) {
+                stalled = YES;
+                NCLRLog(@"engine stalled: no frame has been serviced for 5 s");
+            }
+        } else {
+            if (stalled) {
+                stalled = NO;
+                NCLRLog(@"engine resumed: frames are being serviced again");
+            }
+            previous = ticks;
+        }
+    });
+    dispatch_resume(timer);
+}
 
 typedef int (*NCLRLaunchFn)(const char *, const char *);
 
@@ -126,9 +187,11 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
     void *savedSp = NULL;
     NCLRLaunchFn fn = horizon_ios_run;
 
-    // Caller-saved registers x0-x18 and lr are destroyed by the call; listing
+    // Caller-saved registers x0-x17 and lr are destroyed by the call; listing
     // them forces the compiler to spill anything live (notably savedSp) across
-    // the asm instead of keeping it in a clobbered register.
+    // the asm instead of keeping it in a clobbered register. x18 is the
+    // platform-reserved register on Darwin: it must not be named in a clobber
+    // list (clang rejects it) and a callee must leave it alone anyway.
     @try {
         __asm__ volatile(
             "mov %[saved], sp\n"
@@ -142,7 +205,7 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
             : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game),
               [fn] "r"(fn)
             : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
-              "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18",
+              "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17",
               "lr", "memory", "cc"
         );
     } @catch (NSException *exception) {
@@ -841,6 +904,8 @@ static NSString *NCLRModIdentifier(NSString *path) {
 @implementation NCLRDisplayCadence
 - (void)displayTick:(CADisplayLink *)link {
     // Keep the iOS display cadence request active. Metal presents via VSync.
+    // This tick is also the main thread's liveness signal for the watchdog.
+    NCLREngineFrameTicks++;
     (void)link;
 }
 @end
@@ -4689,7 +4754,10 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
             resources.lastPathComponent, displayHDR, (long)screenLimit);
     NCLRLog(@"launch: calling horizon_ios_run on %@ thread",
             NSThread.isMainThread ? @"the main" : @"a background");
+    NCLRStartStallWatchdog();
+    NCLREngineRunActive = 1;
     int result = NCLRRunHorizonOnAdequateStack(resources.UTF8String, game.UTF8String);
+    NCLREngineRunActive = 0;
     unsetenv("HORIZON_IOS_TOUCH_CONTROLLER");
     NCLRLog(@"engine returned %d", result);
     NCLRHardwareGameActive = NO;

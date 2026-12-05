@@ -74,6 +74,11 @@ jobs:
           HORIZON_DIR: ${{ runner.temp }}/horizon
         run: |
           set -euxo pipefail
+          # Nine minutes of output hides the one line that matters, and the job
+          # log is too long to read in the UI. Keep it in a file, print the tail
+          # and surface the first real errors as annotations.
+          log="$RUNNER_TEMP/package.log"
+          status=0
           BUILD_NUMBER="$(TZ=Asia/Shanghai date +%Y%m%d%H%M)" \
           HORIZON_DIR="$HORIZON_DIR" PROFILE=fast \
             APP_NAME="$APP_NAME" \
@@ -86,7 +91,16 @@ jobs:
             RESOURCE_DIR="" SHIP_BUNDLE="" \
             WASM_STD_DIR="$PWD/ios/wasm-std" \
             BUILD_DIR="$PWD/build-ktan" DIST_DIR="$PWD/dist-ktan" \
-            bash ios/build.sh
+            bash ios/build.sh >"$log" 2>&1 || status=$?
+          tail -n 40 "$log"
+          if [ "$status" -ne 0 ]; then
+            grep -m 4 -E '(^|: )(error|fatal error):|undefined symbol|ld: |does not apply' "$log" \
+              | tr -d '\r' \
+              | while IFS= read -r line; do
+                  echo "::error::${line}"
+                done || true
+            exit "$status"
+          fi
       # Device signing is optional: without the secrets the IPA stays ad-hoc
       # signed, which is what LiveContainer and the sideloading tools re-sign.
       - name: Import signing certificate
