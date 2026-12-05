@@ -70,10 +70,15 @@ static BOOL NCLRHardwareGameActive = NO;
 
 static void *NCLRBigStackBase = NULL;
 static size_t NCLRBigStackSize = 0;
+// Original stack pointer saved before switching, so an abnormal exit (ObjC/C++
+// exception) can restore it even when the frame's locals are unreachable.
+static void *NCLRSavedStackPointer = NULL;
 
 typedef int (*NCLRLaunchFn)(const char *, const char *);
 
 static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game) {
+    NCLRSavedStackPointer = NULL;
+
     size_t mainStack = pthread_get_stacksize_np(pthread_self());
 
     // Only skip the switch when the current thread already has at least the
@@ -110,6 +115,13 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
     void *stackTop = (char *)NCLRBigStackBase + NCLRBigStackSize;
     stackTop = (void *)((uintptr_t)stackTop & ~((uintptr_t)15));
 
+    // Capture the original stack pointer into a global before switching, so an
+    // abnormal exit (ObjC/C++ exception) can restore it even if the frame's
+    // locals are not reachable. This runs on the original stack.
+    void *originalSp = NULL;
+    __asm__ volatile("mov %0, sp" : "=r"(originalSp));
+    NCLRSavedStackPointer = originalSp;
+
     long result = 0;
     void *savedSp = NULL;
     NCLRLaunchFn fn = horizon_ios_run;
@@ -117,22 +129,45 @@ static int NCLRRunHorizonOnAdequateStack(const char *resources, const char *game
     // Caller-saved registers x0-x18 and lr are destroyed by the call; listing
     // them forces the compiler to spill anything live (notably savedSp) across
     // the asm instead of keeping it in a clobbered register.
-    __asm__ volatile(
-        "mov %[saved], sp\n"
-        "mov sp, %[top]\n"
-        "mov x0, %[res]\n"
-        "mov x1, %[gm]\n"
-        "blr %[fn]\n"
-        "mov %[ret], x0\n"
-        "mov sp, %[saved]\n"
-        : [saved] "=&r"(savedSp), [ret] "=r"(result)
-        : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game),
-          [fn] "r"(fn)
-        : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
-          "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18",
-          "lr", "memory", "cc"
-    );
+    @try {
+        __asm__ volatile(
+            "mov %[saved], sp\n"
+            "mov sp, %[top]\n"
+            "mov x0, %[res]\n"
+            "mov x1, %[gm]\n"
+            "blr %[fn]\n"
+            "mov %[ret], x0\n"
+            "mov sp, %[saved]\n"
+            : [saved] "=&r"(savedSp), [ret] "=r"(result)
+            : [top] "r"(stackTop), [res] "r"(resources), [gm] "r"(game),
+              [fn] "r"(fn)
+            : "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9",
+              "x10", "x11", "x12", "x13", "x14", "x15", "x16", "x17", "x18",
+              "lr", "memory", "cc"
+        );
+    } @catch (NSException *exception) {
+        // Restore the original stack pointer if it is still switched (harmless
+        // if the unwinder already restored it).
+        if (NCLRSavedStackPointer != NULL) {
+            __asm__ volatile("mov sp, %0" :: "r"(NCLRSavedStackPointer) : "memory");
+        }
+        fprintf(stderr, "NCLR: engine threw %s: %s\n",
+                exception.name.UTF8String, exception.reason.UTF8String);
+        fflush(stderr);
+        NCLRLog(@"engine exception: %@: %@", exception.name, exception.reason);
+        NCLRSavedStackPointer = NULL;
+        return -1;
+    } @catch (...) {
+        if (NCLRSavedStackPointer != NULL) {
+            __asm__ volatile("mov sp, %0" :: "r"(NCLRSavedStackPointer) : "memory");
+        }
+        fprintf(stderr, "NCLR: engine threw a non-ObjC exception\n");
+        fflush(stderr);
+        NCLRSavedStackPointer = NULL;
+        return -1;
+    }
 
+    NCLRSavedStackPointer = NULL;
     return (int)result;
 }
 
