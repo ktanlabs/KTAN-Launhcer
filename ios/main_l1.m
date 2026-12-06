@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v7 (stable touch bridge, LiveContainer, IME tap-outside)");
+    NCLRLog(@"ktan build: launcher-v8 (touch bridge rebuild/IME diagnostics)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -1141,6 +1141,8 @@ static void NCLRRestoreVisibleKeyWindow(void) {
         }
     }
     if (!anyKey && (winitCandidate ?: candidate)) {
+        NCLRLog(@"touch bridge: restoring key window -> %@ (winit=%d)",
+                NSStringFromClass((winitCandidate ?: candidate).class), winitCandidate != nil);
         [(winitCandidate ?: candidate) makeKeyWindow];
     }
 }
@@ -1311,6 +1313,8 @@ static BOOL NCLRNeedsTouchBridge(void) {
     // cancel the very finger this gesture recognizer just claimed, so every tap
     // arrived as start-then-cancel and hit nothing.
     if (window && !window.isKeyWindow) {
+        NCLRLog(@"touch bridge: touchesBegan makeKeyWindow on %@ (was not key)",
+                NSStringFromClass(window.class));
         [window makeKeyWindow];
     }
     [self setState:self.state == UIGestureRecognizerStatePossible
@@ -1683,6 +1687,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)removeTouchBridge {
+    NCLRLog(@"touch bridge: removeTouchBridge called (forwarder=%@)", self.touchForwarder ? @"yes" : @"no");
     if (self.touchForwarder) {
         // A finger still down when the bridge goes away (Quit Game, the window
         // being replaced) would otherwise stay held in the engine: cancel it
@@ -1711,6 +1716,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
 /// scene list catching up.
 - (void)ensureTouchBridgeOnWindow:(UIWindow *)window {
     if (!NCLRNeedsTouchBridge()) return;
+    NCLRLog(@"touch bridge: ensureOnWindow entry window=%@ class=%@ hidden=%d alpha=%.2f key=%d root=%@",
+            window, window ? NSStringFromClass(window.class) : @"nil", window.hidden, window.alpha,
+            window.isKeyWindow, window.rootViewController ? NSStringFromClass(window.rootViewController.class) : @"nil");
     if (!window || window.hidden || window.alpha < 0.01) {
         static BOOL logged;
         if (!logged && self.running) {
@@ -1719,12 +1727,18 @@ static BOOL NCLRNeedsTouchBridge(void) {
         }
         return;
     }
-    if ([window.rootViewController isKindOfClass:UIAlertController.class]) return;
+    if ([window.rootViewController isKindOfClass:UIAlertController.class]) {
+        NCLRLog(@"touch bridge: window root is UIAlertController, skipping");
+        return;
+    }
     // The launcher has its own UIWindow; only winit's game window
     // (WinitUIWindow) needs the bridge. Installing it on the launcher window
     // made "start game" and every toggle/button dead, because the recognizer
     // cancelled the launcher's taps.
-    if (![NSStringFromClass(window.class) containsString:@"Winit"]) return;
+    if (![NSStringFromClass(window.class) containsString:@"Winit"]) {
+        NCLRLog(@"touch bridge: window class not Winit (%@), skipping", NSStringFromClass(window.class));
+        return;
+    }
     UIView *game = window.rootViewController.view;
     // The recognizer lives on a transparent overlay window the shell owns,
     // one level above the game window. On iOS 17/18 even a window-level
@@ -1733,6 +1747,8 @@ static BOOL NCLRNeedsTouchBridge(void) {
     // still come from the game view when it can be found.
     UIWindow *overlay = self.touchOverlayWindow;
     if (!overlay || overlay.windowScene != window.windowScene) {
+        NCLRLog(@"touch bridge: creating overlay window (existing=%@ sceneMatch=%d)",
+                overlay ? @"yes" : @"nil", overlay && overlay.windowScene == window.windowScene);
         overlay = [[UIWindow alloc] initWithWindowScene:window.windowScene];
         overlay.windowLevel = UIWindowLevelNormal + 1;
         overlay.backgroundColor = UIColor.clearColor;
@@ -1754,9 +1770,13 @@ static BOOL NCLRNeedsTouchBridge(void) {
     }
     if (self.touchForwarder && self.touchForwarderWindow == window &&
         self.touchForwarder.view == overlay) {
+        NCLRLog(@"touch bridge: reusing existing bridge (no rebuild)");
         self.touchForwarder.gameView = game ?: overlay;
         return;
     }
+    NCLRLog(@"touch bridge: REBUILDING bridge (forwarder=%@ sameWindow=%d sameView=%d)",
+            self.touchForwarder ? @"yes" : @"no",
+            self.touchForwarderWindow == window, self.touchForwarder && self.touchForwarder.view == overlay);
     [self removeTouchBridge];
     self.touchOverlayWindow.hidden = NO;
     NCLRTouchForwarder *forwarder =
@@ -1784,6 +1804,10 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)ensureTouchBridge {
+    NCLRLog(@"touch bridge: ensureTouchBridge called; forwarder=%@ on=%@ overlay=%@",
+            self.touchForwarder ? @"yes" : @"no",
+            self.touchForwarderWindow ? NSStringFromClass(self.touchForwarderWindow.class) : @"nil",
+            self.touchOverlayWindow ? NSStringFromClass(self.touchOverlayWindow.class) : @"nil");
     // LiveContainer and scene churn can make `keyWindowForPointer` report a
     // different window every watchdog tick. Tearing the bridge down and
     // rebuilding it cancels every in-flight finger and, worse, can leave it
@@ -1791,10 +1815,16 @@ static BOOL NCLRNeedsTouchBridge(void) {
     // the bridge already lives on as long as it is still a live Winit window;
     // only fall back to discovery when it has gone away.
     UIWindow *window = self.touchForwarderWindow;
-    if (!window || window.hidden || window.alpha < 0.01 ||
-        ![NSStringFromClass(window.class) containsString:@"Winit"] ||
-        !window.windowScene ||
-        ![UIApplication.sharedApplication.connectedScenes containsObject:window.windowScene]) {
+    BOOL reusedExisting = (window != nil && !window.hidden && window.alpha >= 0.01 &&
+        [NSStringFromClass(window.class) containsString:@"Winit"] &&
+        window.windowScene &&
+        [UIApplication.sharedApplication.connectedScenes containsObject:window.windowScene]);
+    if (!reusedExisting) {
+        if (window) {
+            NCLRLog(@"touch bridge: existing window gone/unusable (hidden=%d alpha=%.2f class=%@ scene=%@)",
+                    window.hidden, window.alpha, NSStringFromClass(window.class),
+                    window.windowScene ? @"live" : @"nil");
+        }
         window = nil;
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -1808,8 +1838,15 @@ static BOOL NCLRNeedsTouchBridge(void) {
             if (window) break;
         }
     }
-    if (!window) {
+    if (reusedExisting) {
+        NCLRLog(@"touch bridge: reusing installed Winit window %@", NSStringFromClass(window.class));
+    } else if (window) {
+        NCLRLog(@"touch bridge: discovered Winit window %@", NSStringFromClass(window.class));
+    } else {
+        NCLRLog(@"touch bridge: no Winit window in scene list; falling back to keyWindowForPointer");
         window = [self keyWindowForPointer];
+        NCLRLog(@"touch bridge: fallback keyWindow = %@ (key=%d)",
+                window ? NSStringFromClass(window.class) : @"nil", window.isKeyWindow);
     }
     [self ensureTouchBridgeOnWindow:window];
 }
@@ -10019,7 +10056,13 @@ static UIWindow *NCLRIMEKeyWindow(void) {
 
 - (void)begin {
     UIWindow *window = NCLRIMEKeyWindow();
-    if (!window) return;
+    NCLRLog(@"IME: begin window=%@ class=%@ key=%d (textView=%@)",
+            window, window ? NSStringFromClass(window.class) : @"nil", window.isKeyWindow,
+            self.textView ? @"yes" : @"no");
+    if (!window) {
+        NCLRLog(@"IME: begin aborted, no key window");
+        return;
+    }
     if (!self.textView) {
         UITextView *view = [[UITextView alloc] initWithFrame:
             CGRectMake(0.0, window.bounds.size.height - 1.0, 1.0, 1.0)];
@@ -10036,10 +10079,13 @@ static UIWindow *NCLRIMEKeyWindow(void) {
     self.textView.text = @"";
     self.lastText = @"";
     [window addSubview:self.textView];
-    [self.textView becomeFirstResponder];
+    BOOL became = [self.textView becomeFirstResponder];
+    NCLRLog(@"IME: begin becomeFirstResponder=%d keyWindowNow=%@",
+            became, NCLRIMEKeyWindow() ? NSStringFromClass(NCLRIMEKeyWindow().class) : @"nil");
 }
 
 - (void)end {
+    NCLRLog(@"IME: end called (textView=%@)", self.textView ? @"yes" : @"no");
     [self.textView resignFirstResponder];
     [self.textView removeFromSuperview];
     self.textView.text = @"";
@@ -10103,7 +10149,9 @@ static UIWindow *NCLRIMEKeyWindow(void) {
 @end
 
 static void NCLRTextInputBeginHook(void) {
+    NCLRLog(@"IME: begin hook invoked");
     dispatch_async(dispatch_get_main_queue(), ^{
+        NCLRLog(@"IME: begin (async) calling NCLRTextInput begin");
         [[NCLRTextInput shared] begin];
         // The game keeps receiving touches while the keyboard is up: the text
         // view is a 1x1 responder and the touch bridge already skips it, so a
@@ -10114,7 +10162,9 @@ static void NCLRTextInputBeginHook(void) {
 }
 
 static void NCLRTextInputEndHook(void) {
+    NCLRLog(@"IME: end hook invoked");
     dispatch_async(dispatch_get_main_queue(), ^{
+        NCLRLog(@"IME: end (async) calling NCLRTextInput end");
         [[NCLRTextInput shared] end];
     });
 }

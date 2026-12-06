@@ -39,6 +39,13 @@ Powered by Horizon · Licence: LGPL-3.0.
   keyboard by itself; tapping anywhere outside the field (or the surface)
   clears the focus and dismisses the keyboard. The touch bridge stays up while
   the keyboard is shown so those taps reach the game.
+
+### Diagnostics
+- **Touch/IME tracing:** `ktan-startup.log` now records every touch-bridge
+  ensure/rebuild/remove decision, key-window restoration, IME begin/end with
+  the window it attached to, and `makeKeyWindow` calls from `touchesBegan`,
+  so a device log can settle whether touch death comes from bridge rebuilds
+  or from the IME keyboard window.
 - **Dialog focus:** in a dialog with several inputs, only the tapped field owns
   the keyboard; a dialog full of inputs no longer opens with the keyboard
   covering it.
