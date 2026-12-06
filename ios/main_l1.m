@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v10 (inventory close X + IME key-window guard)");
+    NCLRLog(@"ktan build: launcher-v11 (invalidate stale ship.hzr3 + touch state on update)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -10204,6 +10204,19 @@ static void NCLRTextInputEndHook(void) {
             NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client"];
             [files removeItemAtPath:resources error:nil];
             [files removeItemAtPath:NCLRTouchpadPath() error:nil];
+            // An imported ship.hzr3 in Documents wins over the one shipped in
+            // the IPA. On update it is stale and would rebuild the same broken
+            // resources, so drop it and use the freshly shipped bundle.
+            [files removeItemAtPath:[NCLRDocuments() stringByAppendingPathComponent:@"ship.hzr3"] error:nil];
+            // Stale diagnostic/flag files from a previous build can also
+            // disable the touch bridge or change input behaviour.
+            for (NSString *flag in @[@"disable-touch-bridge.txt", @"force-touch-bridge.txt",
+                                     @"pointer-api-on-iphone.txt", @"nclr-wasm-refusals.txt"]) {
+                [files removeItemAtPath:[NCLRDocuments() stringByAppendingPathComponent:flag] error:nil];
+            }
+            // Reset persisted touch/input preferences so a stale selection
+            // from the old build cannot break the new one.
+            [defaults removeObjectForKey:NCLRTouchControllerPreference];
             [defaults setObject:current forKey:@"NCLRLastBuildVersion"];
             [defaults synchronize];
         }
