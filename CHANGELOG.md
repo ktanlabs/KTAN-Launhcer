@@ -8,9 +8,19 @@ applicable.
 Published by **Ktan Labs** · Modified build of the open-source NCLR project ·
 Powered by Horizon · Licence: LGPL-3.0.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-06
 
 ### Fixed
+- **LiveContainer touch death:** the watchdog re-discovered the key window every
+  second and tore the touch bridge down whenever that window changed, which
+  cancelled every in-flight finger and could leave the bridge on a window
+  that never received touches. The bridge now stays pinned to the live Winit
+  window it was installed on and is only rebuilt when that window actually
+  disappears.
+- **Touch bridge stability:** `ensureTouchBridge` prefers the already-installed
+  Winit window over a freshly reported key window, so transient key-window
+  changes (IME, system UI, scene churn) no longer reset touch state.
+
 - **Touch regression (aiming mode):** the touch bridge pruned tracked fingers
   against a single event's `allTouches`, which only contains that event's
   fingers, so every multi-touch (and even sequential) press cancelled the

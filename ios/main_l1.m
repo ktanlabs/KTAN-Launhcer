@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v6 (world-tap aiming, automatic keyboard, live touch contacts)");
+    NCLRLog(@"ktan build: launcher-v7 (stable touch bridge, LiveContainer, IME tap-outside)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -1784,7 +1784,34 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)ensureTouchBridge {
-    [self ensureTouchBridgeOnWindow:[self keyWindowForPointer]];
+    // LiveContainer and scene churn can make `keyWindowForPointer` report a
+    // different window every watchdog tick. Tearing the bridge down and
+    // rebuilding it cancels every in-flight finger and, worse, can leave it
+    // installed on a window that never sees touches again. Prefer the window
+    // the bridge already lives on as long as it is still a live Winit window;
+    // only fall back to discovery when it has gone away.
+    UIWindow *window = self.touchForwarderWindow;
+    if (!window || window.hidden || window.alpha < 0.01 ||
+        ![NSStringFromClass(window.class) containsString:@"Winit"] ||
+        !window.windowScene ||
+        ![UIApplication.sharedApplication.connectedScenes containsObject:window.windowScene]) {
+        window = nil;
+        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+            if (![scene isKindOfClass:UIWindowScene.class]) continue;
+            for (UIWindow *candidate in ((UIWindowScene *)scene).windows) {
+                if (candidate.hidden || candidate.alpha < 0.01 ||
+                    !candidate.userInteractionEnabled) continue;
+                if (![NSStringFromClass(candidate.class) containsString:@"Winit"]) continue;
+                window = candidate;
+                break;
+            }
+            if (window) break;
+        }
+    }
+    if (!window) {
+        window = [self keyWindowForPointer];
+    }
+    [self ensureTouchBridgeOnWindow:window];
 }
 
 - (void)pointerLockStateChanged:(NSNotification *)note {
