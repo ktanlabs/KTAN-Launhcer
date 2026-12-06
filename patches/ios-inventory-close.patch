@@ -1,0 +1,45 @@
+diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
+index 460934c..1f22ed9 100644
+--- a/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -769,9 +769,11 @@ impl ApplicationHandler for App {
+                 }
+                 // World keymap overlays are drawn only on an open game screen.
+                 // Their saved hitboxes must not intercept the title menu.
++                // The escape (X) button must stay reachable on every input
++                // mode, including hardware keyboard/mouse, so the inventory and
++                // other panels can always be closed.
+                 if game.host.title.is_none()
+                     && game.host.screen != Screen::Playing
+-                    && !game.host.default_touch_ui_hidden()
+                     && game.host.touchpad_menu_context() != Some(horizon_client_render::touch::touchpad::Context::Chat)
+                 {
+                     let menu_inventory =
+@@ -787,13 +789,6 @@ impl ApplicationHandler for App {
+                 }
+             }
+         }
+-        if matches!(&event, WindowEvent::Touch(_))
+-            && let App::Ready(game) = self
+-            && game.host.default_touch_ui_hidden()
+-            && game.host.menu_mouse_touch.is_none()
+-        {
+-            return;
+-        }
+         #[cfg(target_os = "ios")]
+         if let WindowEvent::Touch(touch) = &event
+             && let App::Ready(game) = self
+@@ -808,6 +803,13 @@ impl ApplicationHandler for App {
+                 return;
+             }
+         }
++        if matches!(&event, WindowEvent::Touch(_))
++            && let App::Ready(game) = self
++            && game.host.default_touch_ui_hidden()
++            && game.host.menu_mouse_touch.is_none()
++        {
++            return;
++        }
+         if let Some(events) = touch_as_mouse(&event, offset) {
+             for event in events {
+                 self.window_event(event_loop, id, event);

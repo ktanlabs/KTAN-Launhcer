@@ -108,6 +108,7 @@ touch_patches=(
     ios-yggdrasil
     ios-touch-routing
     ios-touch-walk-persist
+    ios-inventory-close
     touch-gestures-ime
 )
 removed_touch_patches=()

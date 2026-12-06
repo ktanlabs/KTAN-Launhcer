@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v9 (multi-touch no longer cancels walk)");
+    NCLRLog(@"ktan build: launcher-v10 (inventory close X + IME key-window guard)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -1118,12 +1118,16 @@ static CGFloat NCLRMouseSensitivity = 1.5;
 /// as "the game lost focus" and stops treating fingers as game input.
 static __weak UIWindow *NCLRTouchOverlayWindow = nil;
 
+static BOOL NCLRIMEActiveFlag = NO;
+static BOOL NCLRIMEActive(void) { return NCLRIMEActiveFlag; }
+
 /// A window that resigned key stops the engine's mouse-look events until it
 /// becomes key again. iOS can leave the game window resigned with nothing
 /// taking its place after system UI or returning from the background, so a
 /// visible window is made key when no window holds the key.
 static void NCLRRestoreVisibleKeyWindow(void) {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    if (NCLRIMEActive()) return; // never steal the key window from the IME text view
     UIWindow *candidate = nil;
     UIWindow *winitCandidate = nil;
     BOOL anyKey = NO;
@@ -1315,7 +1319,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
     // key in the middle of `touchesBegan` re-focuses the scene, and UIKit can
     // cancel the very finger this gesture recognizer just claimed, so every tap
     // arrived as start-then-cancel and hit nothing.
-    if (window && !window.isKeyWindow) {
+    if (window && !window.isKeyWindow && !NCLRIMEActive()) {
         NCLRLog(@"touch bridge: touchesBegan makeKeyWindow on %@ (was not key)",
                 NSStringFromClass(window.class));
         [window makeKeyWindow];
@@ -1767,7 +1771,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
         game.userInteractionEnabled = YES;
         game.multipleTouchEnabled = YES;
     }
-    if (!window.isKeyWindow) {
+    if (!window.isKeyWindow && !NCLRIMEActive()) {
         [window makeKeyWindow];
         NCLRLog(@"touch bridge: made the game window key");
     }
@@ -10025,6 +10029,7 @@ static void NCLRWarmUpNetwork(void) {
 @interface NCLRAppDelegate : UIResponder <UIApplicationDelegate>
 @end
 
+
 static UIWindow *NCLRIMEKeyWindow(void) {
     UIWindow *fallback = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
@@ -10082,13 +10087,16 @@ static UIWindow *NCLRIMEKeyWindow(void) {
     self.textView.text = @"";
     self.lastText = @"";
     [window addSubview:self.textView];
+    NCLRIMEActiveFlag = YES;
     BOOL became = [self.textView becomeFirstResponder];
+    if (!became) NCLRIMEActiveFlag = NO;
     NCLRLog(@"IME: begin becomeFirstResponder=%d keyWindowNow=%@",
             became, NCLRIMEKeyWindow() ? NSStringFromClass(NCLRIMEKeyWindow().class) : @"nil");
 }
 
 - (void)end {
     NCLRLog(@"IME: end called (textView=%@)", self.textView ? @"yes" : @"no");
+    NCLRIMEActiveFlag = NO;
     [self.textView resignFirstResponder];
     [self.textView removeFromSuperview];
     self.textView.text = @"";
