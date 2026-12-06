@@ -10190,6 +10190,24 @@ static void NCLRTextInputEndHook(void) {
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     NCLRInstallStartupDiagnostics();
     horizon_ios_set_text_input_hooks(NCLRTextInputBeginHook, NCLRTextInputEndHook);
+    // When the IPA is updated without deleting the old data folder, stale
+    // extracted resources (horizon-client/) and touchpad config from the
+    // previous build can make touch input stop registering entirely. Drop
+    // those derived files whenever the build number changes so they are
+    // rebuilt from the freshly shipped ship.hzr3, matching a clean install.
+    {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSString *current = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"";
+        NSString *last = [defaults stringForKey:@"NCLRLastBuildVersion"] ?: @"";
+        if (![current isEqualToString:last]) {
+            NSFileManager *files = [NSFileManager defaultManager];
+            NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client"];
+            [files removeItemAtPath:resources error:nil];
+            [files removeItemAtPath:NCLRTouchpadPath() error:nil];
+            [defaults setObject:current forKey:@"NCLRLastBuildVersion"];
+            [defaults synchronize];
+        }
+    }
     // A call or Siri interrupts the mixable session; when the system says the
     // game may resume, re-arm the same category so the engine gets its output
     // back without taking Apple Music or a picture-in-picture player down.
