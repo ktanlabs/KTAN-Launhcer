@@ -1,0 +1,15 @@
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -9098,9 +9098,13 @@ impl Game<'_> {
+             }
+-            self.reset_touchpad_context(event_loop, None);
++            #[cfg(not(target_os = "ios"))]
++            self.reset_touchpad_context(event_loop, None);
+             self.touchpad_debug_modifier = None;
+-            self.touch.clear();
++            // On iOS a transient focus loss (screen rotation, a system overlay)
++            // must not wipe the walk joystick: UIKit cancels the affected
++            // fingers on its own, and clearing here stranded the player mid-walk.
++            #[cfg(not(target_os = "ios"))]
++            self.touch.clear();
+             self.modifiers = winit::keyboard::ModifiersState::empty();

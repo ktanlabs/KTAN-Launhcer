@@ -107,6 +107,7 @@ touch_patches=(
     ios-gamepad-touch-visibility
     ios-yggdrasil
     ios-touch-routing
+    ios-touch-walk-persist
     touch-gestures-ime
 )
 removed_touch_patches=()

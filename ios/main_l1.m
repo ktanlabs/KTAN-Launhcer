@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v8 (touch bridge rebuild/IME diagnostics)");
+    NCLRLog(@"ktan build: launcher-v9 (multi-touch no longer cancels walk)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -1302,7 +1302,10 @@ static BOOL NCLRNeedsTouchBridge(void) {
         NCLRLog(@"touch bridge: dropped a touch (no target)");
         return;
     }
-    self.cancelsTouchesInView = YES;
+    // Keep this NO: cancelling touches in the view when the recognizer
+    // recognizes made UIKit drop an already-down finger (the walk joystick)
+    // the moment a second finger (jump) landed, so walking stopped.
+    self.cancelsTouchesInView = NO;
     [self forwardTouches:touches phase:0];
     // Count the live set instead of a running tally: a start UIKit repeated or
     // a lift that never came must not leave the recognizer believing a finger
@@ -1782,7 +1785,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
     NCLRTouchForwarder *forwarder =
         [[NCLRTouchForwarder alloc] initWithTarget:nil action:nil];
     forwarder.gameView = game ?: overlay;
-    forwarder.cancelsTouchesInView = YES;
+    forwarder.cancelsTouchesInView = NO;
     // Delay the view's own copy until this recognizer fails, and it never
     // fails: it enters Began on the first touch. Without the delay the winit
     // view also got `touchesBegan` before the cancellation arrived, so one tap
