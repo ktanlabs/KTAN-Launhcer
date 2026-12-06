@@ -211,7 +211,7 @@ index 67108df..9c7d5b4 100644
          if self.text_field_focused() {
              let show = !self.ime_allowed;
 diff --git a/crates/horizon-client/src/game/runtime/pixel_touch.rs b/crates/horizon-client/src/game/runtime/pixel_touch.rs
-index 674edb2..c511d11 100644
+index 674edb2..9f7b940 100644
 --- a/crates/horizon-client/src/game/runtime/pixel_touch.rs
 +++ b/crates/horizon-client/src/game/runtime/pixel_touch.rs
 @@ -80,6 +80,9 @@ impl Game<'_> {
@@ -224,3 +224,17 @@ index 674edb2..c511d11 100644
          self.touch.hold_uses_item = uses_item;
          self.touch.projectile_crosshair = projectile;
          self.touch.force_crosshair = projectile || scoped;
+@@ -223,8 +226,12 @@ impl Game<'_> {
+             self.pick_tick_targets();
+             // Surface taps use/place/interact. An entity is attacked unless the
+             // item captured at landing is explicitly used by the gesture.
++            // A short tap attacks unless the held item is one that places or
++            // uses on a surface (blocks, buckets, food, ...): then it places or
++            // uses. Tapping empty air or a block with a sword/pickaxe no longer
++            // right-clicks (which did nothing and felt dead) but attacks.
+             let use_item =
+-                tap.uses_item || !self.entity_targeted() || self.touch_context_action().is_some();
++                tap.uses_item || self.touch_context_action().is_some();
+             let button = if use_item {
+                 winit::event::MouseButton::Right
+             } else {

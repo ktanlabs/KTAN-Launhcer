@@ -584,7 +584,7 @@ static BOOL NCLRFlagFile(NSString *name) {
 /// screen before a debugger can attach leaves its last stage and signal here,
 /// which is what the iOS 17/18 reports need in order to be fixed by evidence.
 static NSString *NCLRStartupLogPath(void) {
-    return [NCLRDocuments() stringByAppendingPathComponent:@"nclr-startup.log"];
+    return [NCLRDocuments() stringByAppendingPathComponent:@"ktan-startup.log"];
 }
 
 static void NCLRLog(NSString *format, ...) {
@@ -1242,7 +1242,6 @@ static BOOL NCLRNeedsTouchBridge(void) {
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *activeTouches;
 - (void)forwardTouches:(NSSet<UITouch *> *)touches phase:(NSInteger)phase;
 - (void)cancelActiveTouches;
-- (void)pruneLostTouchesIn:(NSSet<UITouch *> * _Nullable)touches;
 @end
 
 @implementation NCLRTouchForwarder
@@ -1281,36 +1280,8 @@ static BOOL NCLRNeedsTouchBridge(void) {
     self.activeCount = 0;
 }
 
-/// UIKit can stop delivering a finger it already gave us: the app goes to the
-/// background, another window's overlay (a host app, a system panel) takes the
-/// touches, or the scene changes. That contact never lifts, so the engine keeps
-/// its joystick or its held button down for good and every later touch behaves
-/// as if it were the same finger. Each event carries the full live set, so
-/// anything tracked but no longer there is cancelled here.
-- (void)pruneLostTouchesIn:(NSSet<UITouch *> *)touches {
-    if (self.activeTouches.count == 0 || !touches) return;
-    NSMutableSet<NSNumber *> *live = [NSMutableSet setWithCapacity:touches.count];
-    for (UITouch *touch in touches) {
-        [live addObject:@((uintptr_t)touch)];
-    }
-    NSMutableArray<NSNumber *> *lost = nil;
-    for (NSNumber *key in self.activeTouches) {
-        if ([live containsObject:key]) continue;
-        if (!lost) lost = [NSMutableArray array];
-        [lost addObject:key];
-    }
-    for (NSNumber *key in lost) {
-        uint64_t touch_id = 0x8000000000000000ULL | (uint64_t)key.unsignedLongLongValue;
-        horizon_ios_touch(touch_id, 3, 0.0, 0.0);
-        [self.activeTouches removeObject:key];
-    }
-    if (lost.count > 0) {
-        self.activeCount = (NSInteger)self.activeTouches.count;
-    }
-}
-
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [self pruneLostTouchesIn:event.allTouches];
+    (void)event;
     static NSInteger began;
     if (began < 3) {
         began++;
@@ -1348,13 +1319,13 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [self pruneLostTouchesIn:event.allTouches];
+    (void)event;
     [self forwardTouches:touches phase:1];
     [self setState:UIGestureRecognizerStateChanged];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [self pruneLostTouchesIn:event.allTouches];
+    (void)event;
     [self forwardTouches:touches phase:2];
     self.activeCount = (NSInteger)self.activeTouches.count;
     if (self.activeCount <= 0) {
@@ -1364,7 +1335,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    [self pruneLostTouchesIn:event.allTouches];
+    (void)event;
     [self forwardTouches:touches phase:3];
     self.activeCount = (NSInteger)self.activeTouches.count;
     if (self.activeCount <= 0) {

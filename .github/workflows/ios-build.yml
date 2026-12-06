@@ -41,6 +41,15 @@ jobs:
         with:
           toolchain: 1.100.0
           targets: aarch64-apple-ios, wasm32-unknown-unknown
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/horizon/target
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ktan-rust-${{ hashFiles('scripts/prepare-horizon.sh', 'patches/*.patch') }}
+          restore-keys: ktan-rust-
       - name: Prepare Horizon
         env:
           HORIZON_DIR: ${{ runner.temp }}/horizon

@@ -6,8 +6,6 @@
 //! same winit event stream as a desktop keyboard and mouse.
 use objc2_foundation::MainThreadMarker;
 use smol_str::SmolStr;
-use std::collections::HashSet;
-use std::sync::Mutex;
 
 use super::app_state::{self, EventWrapper};
 use super::DEVICE_ID;
@@ -226,13 +224,6 @@ pub(crate) fn send_mouse_motion(dx: f64, dy: f64, x: f64, y: f64) {
     );
 }
 
-/// Starts the engine never received (the window did not exist yet, a launch
-/// screen or another app's overlay held the touch). Their later moves and lifts
-/// must not arrive as orphan events: the game reads a lift it never saw the
-/// start of as "every contact is gone", releases the buttons a second finger is
-/// still holding, and the controls look dead until the next full press.
-static DROPPED_TOUCHES: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
-
 /// A touch the shell's window-level forwarder took over: id, phase (0 started,
 /// 1 moved, 2 ended, 3 cancelled) and physical pixels. Used when iOS 17/18
 /// does not deliver touches to the winit view itself.
@@ -241,31 +232,10 @@ pub(crate) fn send_touch(id: u64, phase: u8, x: f64, y: f64) {
         eprintln!("Horizon: shell touch dropped (off the main thread)");
         return;
     };
-    // Only this bookkeeping holds the lock: the event itself is dispatched
-    // once the guard is gone, so the engine can never re-enter the bookkeeping.
-    let window_id = app_state::key_window_id();
-    {
-        let mut dropped = DROPPED_TOUCHES
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let dropped = dropped.get_or_insert_with(HashSet::new);
-        if window_id.is_none() {
-            match phase {
-                0 | 1 => {
-                    dropped.insert(id);
-                }
-                _ => {
-                    dropped.remove(&id);
-                }
-            }
-            return;
-        }
-        if dropped.remove(&id) {
-            // The start never reached the game, so neither may its end.
-            return;
-        }
-    }
-    let Some(window_id) = window_id else { return; };
+    let Some(window_id) = app_state::key_window_id() else {
+        eprintln!("Horizon: shell touch dropped (no key window)");
+        return;
+    };
     let phase = match phase {
         0 => TouchPhase::Started,
         1 => TouchPhase::Moved,
