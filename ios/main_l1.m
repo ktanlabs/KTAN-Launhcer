@@ -10204,6 +10204,9 @@ static void NCLRTextInputEndHook(void) {
             NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client"];
             [files removeItemAtPath:resources error:nil];
             [files removeItemAtPath:NCLRTouchpadPath() error:nil];
+            // Stale touch/control mapping from the previous build can also
+            // break input, so drop it and let it regenerate.
+            [files removeItemAtPath:[NCLRDocuments() stringByAppendingPathComponent:@"keymap.json"] error:nil];
             // An imported ship.hzr3 in Documents wins over the one shipped in
             // the IPA. On update it is stale and would rebuild the same broken
             // resources, so drop it and use the freshly shipped bundle.
