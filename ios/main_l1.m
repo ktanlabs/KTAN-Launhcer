@@ -773,7 +773,7 @@ static void NCLRLogEnvironment(void) {
     // thread's stack, so guest frames run out of it instead.
     if (stack < 136ull * 1024ull * 1024ull) {
         NCLRLog(@"env: main thread has %zu kB of stack, the engine needs 136 MB; "
-                @"guest code on the main thread can overflow it", stack / 1024);
+                @"the shell moves the engine onto its own 136 MB stack", stack / 1024);
     }
 }
 
@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: touch-bridge-v4 (pointer-api flag, launcher guard)");
+    NCLRLog(@"ktan build: launcher-v5 (splash deadline, optical brand mark)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -9240,8 +9240,8 @@ static CIContext *NCLRTransitionCIContext(void) {
         [NSLayoutConstraint activateConstraints:@[
             [self.markView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
             [self.markView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor constant:-34.0],
-            [self.markView.widthAnchor constraintEqualToConstant:104.0],
-            [self.markView.heightAnchor constraintEqualToConstant:104.0],
+            [self.markView.widthAnchor constraintEqualToConstant:116.0],
+            [self.markView.heightAnchor constraintEqualToConstant:116.0],
             [self.wordmark.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
             [self.wordmark.topAnchor constraintEqualToAnchor:self.markView.bottomAnchor constant:14.0],
             [self.tagline.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
@@ -9251,8 +9251,38 @@ static CIContext *NCLRTransitionCIContext(void) {
             [self.barTrack.widthAnchor constraintEqualToConstant:132.0],
             [self.barTrack.heightAnchor constraintEqualToConstant:3.0],
         ]];
+        // Core Animation drops animations added while the app is still inactive
+        // (a cold start adds this view before the scene becomes active), and it
+        // does not restore them when the app comes back. Re-arm on every
+        // activation so the mark never sits frozen.
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(applicationDidBecomeActive)
+                                                     name:UIApplicationDidBecomeActiveNotification
+                                                   object:nil];
+        // A tap skips the hold: the splash is a cover, never a screen the person
+        // has to wait behind.
+        [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self
+                                                                          action:@selector(tapped)]];
     }
     return self;
+}
+
+- (void)tapped {
+    [self dismissAnimated:!UIAccessibilityIsReduceMotionEnabled()];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
+- (void)didMoveToWindow {
+    [super didMoveToWindow];
+    if (self.window != nil) [self startAnimating];
+}
+
+- (void)applicationDidBecomeActive {
+    [self installAnimations:YES];
+    [self setNeedsLayout];
 }
 
 - (void)layoutSubviews {
@@ -9266,6 +9296,19 @@ static CIContext *NCLRTransitionCIContext(void) {
 
 - (void)startAnimating {
     if (self.dismissed || UIAccessibilityIsReduceMotionEnabled()) return;
+    [self installAnimations:NO];
+}
+
+/// `restart` rebuilds the animations from the beginning: iOS strips them from a
+/// backgrounded app and never puts them back, so re-adding only the missing ones
+/// would leave the splash static after the app returns.
+- (void)installAnimations:(BOOL)restart {
+    if (self.dismissed || UIAccessibilityIsReduceMotionEnabled()) return;
+    if (restart) {
+        [self.glow removeAllAnimations];
+        [self.markView.layer removeAllAnimations];
+        [self.bar.layer removeAllAnimations];
+    }
     if ([self.glow animationForKey:@"pulse"] == nil) {
         CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
         pulse.fromValue = @0.45;
@@ -9274,7 +9317,8 @@ static CIContext *NCLRTransitionCIContext(void) {
         pulse.autoreverses = YES;
         pulse.repeatCount = 1.0e6;
         [self.glow addAnimation:pulse forKey:@"pulse"];
-
+    }
+    if ([self.markView.layer animationForKey:@"breathe"] == nil) {
         CABasicAnimation *breathe = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
         breathe.fromValue = @0.975;
         breathe.toValue = @1.025;
@@ -9445,7 +9489,35 @@ static CIContext *NCLRTransitionCIContext(void) {
         ]];
         self.bootSplash = boot;
         [boot startAnimating];
+        // Dismissal cannot hang off the layout pass: a cold start lays this view
+        // out before the hold is up, and when no later layout arrives the splash
+        // stayed on screen for good. A deadline retires it; the second one fires
+        // even if the first page is still busy, so a slow page cannot pin it.
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.9 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [weakSelf retireBootSplash:NO];
+        });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [weakSelf retireBootSplash:YES];
+        });
     }
+}
+
+/// `force` drops the splash even when the first page is still busy: it covers a
+/// cold layout, it must not hold the launcher behind a slow page.
+- (void)retireBootSplash:(BOOL)force {
+    NCLRBootSplashView *boot = self.bootSplash;
+    if (boot == nil || boot.dismissed) return;
+    BOOL ready = self.hasDisplayedPage && !self.transitionInFlight &&
+                 self.currentPageController.view.window != nil;
+    if (!ready && !force) {
+        // The page is still arriving: ask for the layout pass that checks again.
+        [self.view setNeedsLayout];
+        return;
+    }
+    [boot dismissAnimated:!UIAccessibilityIsReduceMotionEnabled()];
 }
 
 - (void)dealloc {
@@ -9465,10 +9537,9 @@ static CIContext *NCLRTransitionCIContext(void) {
     self.backdrop.frame = self.view.bounds;
     [self updateAccountSidebar];
     [self.pageTransitionCoordinator updateSnapshotFrame];
-    if (self.bootSplash != nil && !self.bootSplash.dismissed && self.hasDisplayedPage &&
-        !self.transitionInFlight && self.currentPageController.view.window != nil &&
+    if (self.bootSplash != nil && !self.bootSplash.dismissed &&
         CACurrentMediaTime() - self.bootSplash.shownAt > 0.8) {
-        [self.bootSplash dismissAnimated:!UIAccessibilityIsReduceMotionEnabled()];
+        [self retireBootSplash:NO];
     }
 }
 
