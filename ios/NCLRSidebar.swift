@@ -185,34 +185,35 @@ private struct NCLRSidebarView: View {
     }
 
     private var brand: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             Group {
                 if let logo = UIImage(named: "BrandIcon") {
                     Image(uiImage: logo)
                         .resizable()
                         .scaledToFit()
+                        .shadow(color: palette.accent.opacity(0.45), radius: 7)
                 } else {
-                    Text("N")
+                    Text("K")
                         .font(.title2.bold())
                         .foregroundStyle(palette.accent)
                 }
             }
-            .frame(width: 34, height: 34)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(width: 38, height: 38)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("NCLR")
-                    .font(.system(size: 22, weight: .bold))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Ktan")
+                    .font(.system(size: 23, weight: .bold))
                     .foregroundStyle(palette.selectedForeground)
                 Text("LAUNCHER")
                     .font(.system(size: 8, weight: .bold))
-                    .tracking(2)
-                    .foregroundStyle(palette.foreground)
+                    .tracking(2.4)
+                    .foregroundStyle(palette.accent)
             }
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("NCLR Launcher")
+        .accessibilityLabel("Ktan Launcher")
     }
 
     private func navigationButton(for page: Int) -> some View {
@@ -252,7 +253,7 @@ private struct NCLRSidebarView: View {
                     if let image = state.account.avatarImage {
                         Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
                     } else {
-                        Text(state.account.name == L("未登录") ? "N" : String(state.account.name.prefix(1)))
+                        Text(state.account.name == L("未登录") ? "K" : String(state.account.name.prefix(1)))
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(palette.accent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -1,55 +1,63 @@
 #!/bin/bash
-# Compile the Icon Composer source for iPhone and iPad, including the
-# deployment-target-compatible renditions produced by actool.
+# Install the Ktan Launcher icon set.
+#
+# The PNG renditions are generated from the brand logo by
+# `scripts/make-brand-assets.py`; copying them keeps the icon identical on any
+# build host and does not depend on Icon Composer's macOS-only actool.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$1"
 OUT="$2"
-ICON_DIR="$3"
-ICON_SOURCE="$ROOT/ios/NCLRG.icon"
-PARTIAL="$OUT/NCLRG-partial.plist"
+ICON_DIR="${3:-$ROOT/ios/icons}"
 
-xcodebuild -version | grep -E '^Xcode 27(\.|$)'
-test -f "$ICON_SOURCE/icon.json"
-test -d "$ICON_SOURCE/Assets"
+test -n "$APP"
+test -d "$APP"
+test -f "$ICON_DIR/AppIcon1024x1024.png"
+test -f "$ICON_DIR/BrandIcon.png"
 
-# Keep the independent in-app brand image; do not copy the old app-icon
-# PNGs over the new renditions. The legacy source assets remain in git.
-if [ -f "$ICON_DIR/BrandIcon.png" ]; then
-    cp "$ICON_DIR/BrandIcon.png" "$APP/"
-fi
+ICONS=(
+    AppIcon29x29@2x.png
+    AppIcon29x29@3x.png
+    AppIcon40x40@2x.png
+    AppIcon40x40@3x.png
+    AppIcon60x60@2x.png
+    AppIcon60x60@3x.png
+    AppIcon76x76@2x~ipad.png
+    AppIcon83.5x83.5@2x~ipad.png
+)
+for icon in "${ICONS[@]}"; do
+    test -f "$ICON_DIR/$icon"
+    cp "$ICON_DIR/$icon" "$APP/"
+done
 
-xcrun --sdk iphoneos actool "$ICON_SOURCE" \
-    --compile "$APP" \
-    --platform iphoneos \
-    --minimum-deployment-target 15.0 \
-    --target-device iphone \
-    --target-device ipad \
-    --app-icon NCLRG \
-    --output-partial-info-plist "$PARTIAL" \
-    --output-format human-readable-text --warnings --errors
+# The in-app brand mark (transparent) the sidebar, hero and splash draw.
+cp "$ICON_DIR/BrandIcon.png" "$APP/"
 
-test -s "$APP/Assets.car"
-test -s "$PARTIAL"
-
-# Replace stale PNG icon declarations rather than merging arrays or
-# dictionaries with conflicting names. Keep all non-icon app metadata.
-python3 - "$APP/Info.plist" "$PARTIAL" <<'PY'
+# CFBundleIconName points at an asset catalog; there is none here, so the loose
+# PNG set is declared instead. Leaving the key in drops the files on iOS 15+.
+python3 - "$APP/Info.plist" <<'PY'
 import plistlib
 import sys
 from pathlib import Path
 
-info_path, partial_path = map(Path, sys.argv[1:])
-info = plistlib.loads(info_path.read_bytes())
-partial = plistlib.loads(partial_path.read_bytes())
-primary = partial.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
-if primary.get("CFBundleIconName", partial.get("CFBundleIconName")) != "NCLRG":
-    raise SystemExit(f"actool did not register NCLRG as the primary icon: {partial}")
-for key in ("CFBundleIconFile", "CFBundleIconFiles", "CFBundleIconName",
-            "CFBundleIcons", "CFBundleIcons~ipad"):
+path = Path(sys.argv[1])
+info = plistlib.loads(path.read_bytes())
+for key in (
+    "CFBundleIconFile",
+    "CFBundleIconFiles",
+    "CFBundleIconName",
+    "CFBundleIcons",
+    "CFBundleIcons~ipad",
+):
     info.pop(key, None)
-info.update(partial)
-info_path.write_bytes(plistlib.dumps(info, sort_keys=False))
+files = ["AppIcon60x60", "AppIcon76x76", "AppIcon83.5x83.5", "AppIcon40x40", "AppIcon29x29"]
+info["CFBundleIconFiles"] = files
+info["CFBundleIcons"] = {"CFBundlePrimaryIcon": {"CFBundleIconFiles": files}}
+path.write_bytes(plistlib.dumps(info, sort_keys=False))
 PY
-plutil -lint "$APP/Info.plist"
-echo "Compiled native NCLRG icon: $APP/Assets.car"
+
+if command -v plutil >/dev/null 2>&1; then
+    plutil -lint "$APP/Info.plist"
+fi
+echo "Installed Ktan Launcher icons: $APP"
+ls -1 "$APP" | grep -c '^AppIcon'

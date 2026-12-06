@@ -473,8 +473,10 @@ static UIUserInterfaceStyle NCLRThemeOverrideStyle(void) {
 /// together; saturated accents keep their hue.
 static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     if (!NCLRDarkMode) {
-        if (g >= 0.65 && g - r >= 0.22 && g - b >= 0.15) {
-            return [UIColor colorWithRed:0.08 green:0.39 blue:0.23 alpha:a];
+        // The accent is the logo's sky blue. On white it has to deepen to stay
+        // legible, so the bright gradient stop becomes the icon's deepest blue.
+        if (b >= 0.62 && b - r >= 0.14 && b - g >= 0.06) {
+            return [UIColor colorWithRed:0.06 green:0.36 blue:0.66 alpha:a];
         }
         CGFloat hi = MAX(r, MAX(g, b));
         CGFloat lo = MIN(r, MIN(g, b));
@@ -494,38 +496,44 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 }
 
 static UIColor *NCLRSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.075 green:0.095 blue:0.115 alpha:1]
+    return NCLRDarkMode ? [UIColor colorWithRed:0.055 green:0.070 blue:0.094 alpha:1]
                         : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1];
 }
 
 static UIColor *NCLRCanvas(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.045 green:0.065 blue:0.085 alpha:1]
-                        : [UIColor colorWithRed:0.906 green:0.910 blue:0.929 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.020 green:0.027 blue:0.040 alpha:1]
+                        : [UIColor colorWithRed:0.937 green:0.957 blue:0.980 alpha:1];
 }
 
 static UIColor *NCLRSunkenSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.015 green:0.035 blue:0.055 alpha:1]
-                        : [UIColor colorWithRed:0.875 green:0.886 blue:0.906 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.010 green:0.016 blue:0.026 alpha:1]
+                        : [UIColor colorWithRed:0.906 green:0.929 blue:0.957 alpha:1];
 }
 
 static UIColor *NCLRRaisedSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.105 green:0.135 blue:0.165 alpha:1]
-                        : [UIColor colorWithRed:0.933 green:0.937 blue:0.953 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.086 green:0.110 blue:0.145 alpha:1]
+                        : [UIColor colorWithRed:0.945 green:0.961 blue:0.980 alpha:1];
 }
 
 static UIColor *NCLRBorder(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.075 green:0.095 blue:0.115 alpha:1]
-                        : [UIColor colorWithRed:0.92 green:0.95 blue:0.95 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.055 green:0.070 blue:0.094 alpha:1]
+                        : [UIColor colorWithRed:0.878 green:0.910 blue:0.945 alpha:1];
 }
 
+/// The icon's brightest gradient stop (#7FC4F9); its glow is the same blue.
 static UIColor *NCLRAccent(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.30 green:0.85 blue:0.68 alpha:1]
-                        : [UIColor colorWithRed:0.05 green:0.39 blue:0.31 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.498 green:0.769 blue:0.976 alpha:1]
+                        : [UIColor colorWithRed:0.06 green:0.36 blue:0.66 alpha:1];
+}
+
+/// A dimmer accent for glows and outlines that must not shout.
+static UIColor *NCLRAccentGlow(void) {
+    return [NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.22 : 0.14];
 }
 
 static UIColor *NCLRSidebarSelectionColor(void) {
-    return NCLRDarkMode ? [UIColor colorWithWhite:1.0 alpha:0.10]
-                        : [UIColor colorWithWhite:0.55 alpha:0.22];
+    return NCLRDarkMode ? [NCLRAccent() colorWithAlphaComponent:0.16]
+                        : [NCLRAccent() colorWithAlphaComponent:0.12];
 }
 
 static UIColor *NCLRSidebarSelectedForeground(void) {
@@ -1105,6 +1113,11 @@ static BOOL NCLRMouseInvertY = NO;
 static BOOL NCLRMouseSwapAxes = NO;
 static CGFloat NCLRMouseSensitivity = 1.5;
 
+/// The transparent touch bridge window. It must never become the key window: a
+/// key overlay would leave winit's own window resigned, which the engine reads
+/// as "the game lost focus" and stops treating fingers as game input.
+static __weak UIWindow *NCLRTouchOverlayWindow = nil;
+
 /// A window that resigned key stops the engine's mouse-look events until it
 /// becomes key again. iOS can leave the game window resigned with nothing
 /// taking its place after system UI or returning from the background, so a
@@ -1112,17 +1125,23 @@ static CGFloat NCLRMouseSensitivity = 1.5;
 static void NCLRRestoreVisibleKeyWindow(void) {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     UIWindow *candidate = nil;
+    UIWindow *winitCandidate = nil;
     BOOL anyKey = NO;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
             if (window.hidden || window.alpha < 0.01 || !window.userInteractionEnabled) continue;
+            if (window == NCLRTouchOverlayWindow) continue;
             if (window.isKeyWindow) anyKey = YES;
             if (!candidate) candidate = window;
+            if (!winitCandidate &&
+                [NSStringFromClass(window.class) containsString:@"Winit"]) {
+                winitCandidate = window;
+            }
         }
     }
-    if (!anyKey && candidate) {
-        [candidate makeKeyWindow];
+    if (!anyKey && (winitCandidate ?: candidate)) {
+        [(winitCandidate ?: candidate) makeKeyWindow];
     }
 }
 
@@ -1274,11 +1293,6 @@ static BOOL NCLRNeedsTouchBridge(void) {
     }
     UIView *view = self.gameView;
     UIWindow *window = view.window;
-    // `send_touch` drops the event when winit has no key window; a finger is
-    // also the user gesture that may legally make the game's window key again.
-    if (window && !window.isKeyWindow) {
-        [window makeKeyWindow];
-    }
     if (!view) {
         // Never cancel a finger we cannot replace.
         self.cancelsTouchesInView = NO;
@@ -1289,6 +1303,13 @@ static BOOL NCLRNeedsTouchBridge(void) {
     self.cancelsTouchesInView = YES;
     [self forwardTouches:touches phase:0];
     self.activeCount += (NSInteger)touches.count;
+    // Restore the key window only after the press is delivered. Making a window
+    // key in the middle of `touchesBegan` re-focuses the scene, and UIKit can
+    // cancel the very finger this gesture recognizer just claimed, so every tap
+    // arrived as start-then-cancel and hit nothing.
+    if (window && !window.isKeyWindow) {
+        [window makeKeyWindow];
+    }
     [self setState:self.state == UIGestureRecognizerStatePossible
         ? UIGestureRecognizerStateBegan
         : UIGestureRecognizerStateChanged];
@@ -1712,6 +1733,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
         overlay.rootViewController = root;
         overlay.hidden = NO;
         self.touchOverlayWindow = overlay;
+        NCLRTouchOverlayWindow = overlay;
     }
     window.userInteractionEnabled = YES;
     if (game) {
@@ -4074,6 +4096,11 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = NCLRSurface();
     card.layer.cornerRadius = 18.0;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    // A hairline of the brand blue instead of a grey rule: the cards separate
+    // by light, the way the icon's glow does.
+    card.layer.borderWidth = 1.0;
+    card.layer.borderColor = [NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.10 : 0.14].CGColor;
     card.clipsToBounds = YES;
     return card;
 }
@@ -4089,6 +4116,11 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
         [button setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
         button.backgroundColor = NCLRAccent();
         [button setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateDisabled];
+        // The primary action carries the icon's glow.
+        button.layer.shadowColor = NCLRAccent().CGColor;
+        button.layer.shadowOpacity = 0.32;
+        button.layer.shadowRadius = 14.0;
+        button.layer.shadowOffset = CGSizeMake(0.0, 5.0);
     } else {
         [button setTitleColor:NCLRColor(0.94, 0.94, 0.94, 1.0) forState:UIControlStateNormal];
         button.backgroundColor = NCLRRaisedSurface();
@@ -4362,13 +4394,20 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     stagePanel.backgroundColor = NCLRCanvas();
     stagePanel.layer.cornerRadius = 16;
     stagePanel.clipsToBounds = YES;
-    UIImageSymbolConfiguration *symbolStyle = [UIImageSymbolConfiguration configurationWithPointSize:108
-                                                                                          weight:UIImageSymbolWeightUltraLight];
-    UIImageView *orbit = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"circle.dotted"
-                                                                   withConfiguration:symbolStyle]];
+    UIImage *brandMark = [UIImage imageNamed:@"BrandIcon"];
+    UIImageView *orbit = [[UIImageView alloc] initWithImage:brandMark];
     orbit.translatesAutoresizingMaskIntoConstraints = NO;
-    orbit.tintColor = [NCLRAccent() colorWithAlphaComponent:0.26];
     orbit.contentMode = UIViewContentModeScaleAspectFit;
+    // The uploaded mark sits behind the player like a watermark: the stage is
+    // about the skin, the brand is only the glow around it.
+    orbit.alpha = brandMark ? (NCLRDarkMode ? 0.22 : 0.14) : 1.0;
+    if (brandMark == nil) {
+        UIImageSymbolConfiguration *symbolStyle =
+            [UIImageSymbolConfiguration configurationWithPointSize:108
+                                                             weight:UIImageSymbolWeightUltraLight];
+        orbit.image = [UIImage systemImageNamed:@"circle.dotted" withConfiguration:symbolStyle];
+        orbit.tintColor = NCLRAccentGlow();
+    }
     [stagePanel addSubview:orbit];
     NCLRPlayerStage *stage = [[NCLRPlayerStage alloc] initWithFrame:CGRectZero];
     stage.translatesAutoresizingMaskIntoConstraints = NO;
@@ -9124,6 +9163,169 @@ static CIContext *NCLRTransitionCIContext(void) {
 }
 @end
 
+/// The first frame after a cold start: the brand mark, a breathing glow of its
+/// blue and a sweeping bar, held until the first page has been laid out. It
+/// covers the empty layout and the first skin download instead of flashing a
+/// bare canvas.
+@interface NCLRBootSplashView : UIView
+@property (nonatomic, strong) UIImageView *markView;
+@property (nonatomic, strong) CAGradientLayer *glow;
+@property (nonatomic, strong) UILabel *wordmark;
+@property (nonatomic, strong) UILabel *tagline;
+@property (nonatomic, strong) UIView *barTrack;
+@property (nonatomic, strong) UIView *bar;
+@property (nonatomic, assign) CFTimeInterval shownAt;
+@property (nonatomic, assign) BOOL dismissed;
+- (void)startAnimating;
+- (void)dismissAnimated:(BOOL)animated;
+@end
+
+@implementation NCLRBootSplashView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = NCLRCanvas();
+        self.shownAt = CACurrentMediaTime();
+
+        self.glow = [CAGradientLayer layer];
+        self.glow.type = kCAGradientLayerRadial;
+        self.glow.colors = @[
+            (__bridge id)[NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.30 : 0.20].CGColor,
+            (__bridge id)[NCLRAccent() colorWithAlphaComponent:0.0].CGColor,
+        ];
+        self.glow.locations = @[@0.0, @1.0];
+        self.glow.startPoint = CGPointMake(0.5, 0.5);
+        self.glow.endPoint = CGPointMake(1.0, 1.0);
+        [self.layer addSublayer:self.glow];
+
+        self.markView = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"BrandIcon"]];
+        self.markView.translatesAutoresizingMaskIntoConstraints = NO;
+        self.markView.contentMode = UIViewContentModeScaleAspectFit;
+        [self addSubview:self.markView];
+
+        self.wordmark = [[UILabel alloc] init];
+        self.wordmark.translatesAutoresizingMaskIntoConstraints = NO;
+        self.wordmark.text = @"Ktan";
+        self.wordmark.font = [UIFont systemFontOfSize:30.0 weight:UIFontWeightHeavy];
+        self.wordmark.textColor = NCLRDarkMode ? [UIColor colorWithWhite:0.97 alpha:1.0]
+                                               : [UIColor colorWithWhite:0.10 alpha:1.0];
+        self.wordmark.textAlignment = NSTextAlignmentCenter;
+        [self addSubview:self.wordmark];
+
+        self.tagline = [[UILabel alloc] init];
+        self.tagline.translatesAutoresizingMaskIntoConstraints = NO;
+        self.tagline.attributedText = [[NSAttributedString alloc]
+            initWithString:@"LAUNCHER · KTAN LABS"
+                attributes:@{
+                    NSKernAttributeName : @2.2,
+                    NSFontAttributeName : [UIFont systemFontOfSize:9.0 weight:UIFontWeightBold],
+                    NSForegroundColorAttributeName : NCLRAccent(),
+                }];
+        self.tagline.textAlignment = NSTextAlignmentCenter;
+        [self addSubview:self.tagline];
+
+        self.barTrack = [[UIView alloc] init];
+        self.barTrack.translatesAutoresizingMaskIntoConstraints = NO;
+        self.barTrack.backgroundColor = [NCLRAccent() colorWithAlphaComponent:0.16];
+        self.barTrack.layer.cornerRadius = 1.5;
+        self.barTrack.clipsToBounds = YES;
+        [self addSubview:self.barTrack];
+
+        self.bar = [[UIView alloc] init];
+        self.bar.backgroundColor = NCLRAccent();
+        self.bar.layer.cornerRadius = 1.5;
+        [self.barTrack addSubview:self.bar];
+
+        [NSLayoutConstraint activateConstraints:@[
+            [self.markView.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.markView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor constant:-34.0],
+            [self.markView.widthAnchor constraintEqualToConstant:104.0],
+            [self.markView.heightAnchor constraintEqualToConstant:104.0],
+            [self.wordmark.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.wordmark.topAnchor constraintEqualToAnchor:self.markView.bottomAnchor constant:14.0],
+            [self.tagline.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.tagline.topAnchor constraintEqualToAnchor:self.wordmark.bottomAnchor constant:6.0],
+            [self.barTrack.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.barTrack.topAnchor constraintEqualToAnchor:self.tagline.bottomAnchor constant:22.0],
+            [self.barTrack.widthAnchor constraintEqualToConstant:132.0],
+            [self.barTrack.heightAnchor constraintEqualToConstant:3.0],
+        ]];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.glow.frame = CGRectInset(self.markView.frame, -76.0, -76.0);
+    [CATransaction commit];
+    [self startAnimating];
+}
+
+- (void)startAnimating {
+    if (self.dismissed || UIAccessibilityIsReduceMotionEnabled()) return;
+    if ([self.glow animationForKey:@"pulse"] == nil) {
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @0.45;
+        pulse.toValue = @1.0;
+        pulse.duration = 1.7;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = 1.0e6;
+        [self.glow addAnimation:pulse forKey:@"pulse"];
+
+        CABasicAnimation *breathe = [CABasicAnimation animationWithKeyPath:@"transform.scale"];
+        breathe.fromValue = @0.975;
+        breathe.toValue = @1.025;
+        breathe.duration = 1.7;
+        breathe.autoreverses = YES;
+        breathe.repeatCount = 1.0e6;
+        breathe.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [self.markView.layer addAnimation:breathe forKey:@"breathe"];
+    }
+    CGFloat track = CGRectGetWidth(self.barTrack.bounds);
+    if (track <= 0.0) return;
+    CGFloat width = MAX(30.0, track * 0.36);
+    self.bar.frame = CGRectMake(0.0, 0.0, width, CGRectGetHeight(self.barTrack.bounds));
+    if ([self.bar.layer animationForKey:@"sweep"] == nil) {
+        CABasicAnimation *sweep = [CABasicAnimation animationWithKeyPath:@"position.x"];
+        sweep.fromValue = @(-width * 0.5);
+        sweep.toValue = @(track + width * 0.5);
+        sweep.duration = 1.25;
+        sweep.repeatCount = 1.0e6;
+        sweep.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [self.bar.layer addAnimation:sweep forKey:@"sweep"];
+    }
+}
+
+- (void)dismissAnimated:(BOOL)animated {
+    if (self.dismissed) return;
+    self.dismissed = YES;
+    [self.glow removeAllAnimations];
+    [self.markView.layer removeAllAnimations];
+    [self.bar.layer removeAllAnimations];
+    if (!animated) {
+        [self removeFromSuperview];
+        return;
+    }
+    [UIView animateWithDuration:0.42
+                          delay:0.0
+                        options:UIViewAnimationOptionCurveEaseOut |
+                                UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.alpha = 0.0;
+        self.markView.transform = CGAffineTransformMakeScale(1.08, 1.08);
+        self.wordmark.alpha = 0.0;
+        self.tagline.alpha = 0.0;
+        self.barTrack.alpha = 0.0;
+    } completion:^(BOOL finished) {
+        [self removeFromSuperview];
+    }];
+}
+
+@end
+
 @interface NCLRRootController : UIViewController
 @property (nonatomic, strong) UIView *sidebar;
 @property (nonatomic, strong) NSLayoutConstraint *sidebarWidth;
@@ -9133,6 +9335,8 @@ static CIContext *NCLRTransitionCIContext(void) {
 @property (nonatomic, assign) NSInteger page;
 @property (nonatomic, assign) NSInteger initialPage;
 @property (nonatomic, strong) NCLRPageTransitionCoordinator *pageTransitionCoordinator;
+@property (nonatomic, strong) CAGradientLayer *backdrop;
+@property (nonatomic, strong) NCLRBootSplashView *bootSplash;
 @property (nonatomic, strong) UIViewController *currentPageController;
 @property (nonatomic, strong) UIViewController *outgoingPageController;
 @property (nonatomic, assign) NSUInteger transitionGeneration;
@@ -9144,6 +9348,19 @@ static CIContext *NCLRTransitionCIContext(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = NCLRCanvas();
+    // A single diagonal sheen of the brand blue over the flat canvas: it reads
+    // as light falling across the page instead of a painted panel.
+    CAGradientLayer *backdrop = [CAGradientLayer layer];
+    backdrop.colors = @[
+        (__bridge id)[NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.07 : 0.06].CGColor,
+        (__bridge id)[NCLRCanvas() colorWithAlphaComponent:0.0].CGColor,
+        (__bridge id)[NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.035 : 0.04].CGColor,
+    ];
+    backdrop.locations = @[@0.0, @0.55, @1.0];
+    backdrop.startPoint = CGPointMake(0.0, 0.0);
+    backdrop.endPoint = CGPointMake(1.0, 1.0);
+    [self.view.layer insertSublayer:backdrop atIndex:0];
+    self.backdrop = backdrop;
 
     self.sidebar = [[UIView alloc] init];
     self.sidebar.translatesAutoresizingMaskIntoConstraints = NO;
@@ -9211,6 +9428,24 @@ static CIContext *NCLRTransitionCIContext(void) {
                                                  name:NCLRLanguageDidChangeNotification
                                                object:nil];
     [self showPage:self.initialPage];
+
+    // Once per process: a theme or language switch rebuilds the root controller
+    // and must not replay the cold-start animation.
+    static BOOL showedBootSplash = NO;
+    if (!showedBootSplash) {
+        showedBootSplash = YES;
+        NCLRBootSplashView *boot = [[NCLRBootSplashView alloc] initWithFrame:CGRectZero];
+        boot.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:boot];
+        [NSLayoutConstraint activateConstraints:@[
+            [boot.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+            [boot.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+            [boot.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+            [boot.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        ]];
+        self.bootSplash = boot;
+        [boot startAnimating];
+    }
 }
 
 - (void)dealloc {
@@ -9227,14 +9462,29 @@ static CIContext *NCLRTransitionCIContext(void) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    self.backdrop.frame = self.view.bounds;
     [self updateAccountSidebar];
     [self.pageTransitionCoordinator updateSnapshotFrame];
+    if (self.bootSplash != nil && !self.bootSplash.dismissed && self.hasDisplayedPage &&
+        !self.transitionInFlight && self.currentPageController.view.window != nil &&
+        CACurrentMediaTime() - self.bootSplash.shownAt > 0.8) {
+        [self.bootSplash dismissAnimated:!UIAccessibilityIsReduceMotionEnabled()];
+    }
 }
 
+/// The sidebar keeps its labels readable on a narrow phone by giving up width
+/// before the content does; the account page drops it entirely.
 - (void)updateAccountSidebar {
-    BOOL compactAccount = self.page == NCLRAccountPage && CGRectGetWidth(self.view.bounds) < 480;
+    CGRect bounds = self.view.bounds;
+    BOOL compactAccount = self.page == NCLRAccountPage && CGRectGetWidth(bounds) < 480;
     self.sidebar.hidden = compactAccount;
-    CGFloat width = compactAccount ? 0.0 : 228.0;
+    CGFloat width = 228.0;
+    if (CGRectGetWidth(bounds) < 700.0) {
+        width = 176.0;
+    } else if (CGRectGetWidth(bounds) < 900.0) {
+        width = 204.0;
+    }
+    if (compactAccount) width = 0.0;
     if (self.sidebarWidth.constant != width) self.sidebarWidth.constant = width;
     if ([self.currentPageController isKindOfClass:NCLRAccountController.class]) {
         NCLRAccountController *account = (NCLRAccountController *)self.currentPageController;
@@ -9444,8 +9694,13 @@ static CIContext *NCLRTransitionCIContext(void) {
     CGFloat enterOffset = reducedMotion ? 12.0 : 46.0;
     CGFloat enterDuration = reducedMotion ? 0.192 : 0.336;
     controller.view.alpha = 0.0;
-    controller.view.transform = CGAffineTransformMakeTranslation(0.0,
-                                                                  enterOffset * direction);
+    // The page arrives slightly smaller and settles into place: the spring does
+    // the depth, the scale keeps it from reading as a slide on a flat plane.
+    CGAffineTransform enter = CGAffineTransformMakeTranslation(0.0, enterOffset * direction);
+    if (!reducedMotion) {
+        enter = CGAffineTransformConcat(enter, CGAffineTransformMakeScale(0.986, 0.986));
+    }
+    controller.view.transform = enter;
 
     NSUInteger generation = self.transitionGeneration;
     if (useBlur) {

@@ -333,7 +333,7 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     self.playButton = [self button:@"开始游戏" action:@selector(playTapped) primary:YES];
     self.playButton.titleLabel.font = [UIFont systemFontOfSize:18.0 weight:UIFontWeightBold];
     [self.playButton.heightAnchor constraintEqualToConstant:54.0].active = YES;
-    UILabel *playHint = [self label:@"资源准备完成后，NCLR 会退出一次；从主屏幕重新打开即可进入游戏。这是 iOS 单进程生命周期限制，不是崩溃。" size:10.0 weight:UIFontWeightRegular color:NCLRColor(0.48, 0.57, 0.66, 1.0)];
+    UILabel *playHint = [self label:@"资源准备完成后，Ktan 会退出一次；从主屏幕重新打开即可进入游戏。这是 iOS 单进程生命周期限制，不是崩溃。" size:10.0 weight:UIFontWeightRegular color:NCLRColor(0.48, 0.57, 0.66, 1.0)];
     [playStack addArrangedSubview:self.playButton];
     [playStack addArrangedSubview:playHint];
     [stack addArrangedSubview:playCard];
@@ -348,7 +348,7 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     self.logLabel.font = [UIFont monospacedSystemFontOfSize:10.0 weight:UIFontWeightRegular];
     [stack addArrangedSubview:self.logLabel];
 
-    UILabel *footer = [self label:@"作者 ZRXMAXLNX 与 可心 · NCLR 0.1.0\n不含 Mojang 原始文件 · 需要正版账号 · 非官方产品" size:9.0 weight:UIFontWeightRegular color:NCLRColor(0.33, 0.40, 0.48, 1.0)];
+    UILabel *footer = [self label:@"作者 ZRXMAXLNX 与 可心 · Ktan 0.1.0\n不含 Mojang 原始文件 · 需要正版账号 · 非官方产品" size:9.0 weight:UIFontWeightRegular color:NCLRColor(0.33, 0.40, 0.48, 1.0)];
     footer.textAlignment = NSTextAlignmentCenter;
     [stack addArrangedSubview:footer];
 }
@@ -428,7 +428,7 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 }
 
 - (void)settingsTapped {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"NCLR 设置"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Ktan 设置"
                                                                    message:@"登录应用 ID 只保存在本机。"
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     [sheet addAction:[UIAlertAction actionWithTitle:@"配置 Client ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
@@ -640,9 +640,9 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     [[NSUserDefaults standardUserDefaults] setBool:YES forKey:kNCLRLaunchKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"资源已就绪"
-                                                                   message:@"iOS 的单进程生命周期要求 NCLR 重启一次才能进入 Rust 引擎。点击「退出 NCLR」，然后从主屏幕重新打开。"
+                                                                   message:@"iOS 的单进程生命周期要求 Ktan 重启一次才能进入 Rust 引擎。点击「退出 Ktan」，然后从主屏幕重新打开。"
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"退出 NCLR" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+    [alert addAction:[UIAlertAction actionWithTitle:@"退出 Ktan" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
         exit(0);
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"稍后" style:UIAlertActionStyleCancel handler:nil]];

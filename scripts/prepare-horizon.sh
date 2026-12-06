@@ -106,6 +106,7 @@ touch_patches=(
     ios-controller
     ios-gamepad-touch-visibility
     ios-yggdrasil
+    ios-touch-routing
 )
 removed_touch_patches=()
 restore_touch_overlay() {

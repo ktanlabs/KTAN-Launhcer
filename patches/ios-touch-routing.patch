@@ -1,0 +1,96 @@
+--- a/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -481,6 +481,12 @@
+ }
+ 
+ /// A menu's synthetic mouse press owns its finger through screen transitions.
++///
++/// The owner is re-claimed by every finger that lands in a menu. A lost lift
++/// (a system edge gesture, the window changing key, an alert that took the
++/// touch) used to keep the slot forever: every later tap was dropped before a
++/// button saw it, so menus and the world behind them stopped answering while
++/// the game kept drawing. Taking the slot again makes that state recoverable.
+ fn route_menu_mouse_touch(
+     owner: &mut Option<u64>,
+     id: u64,
+@@ -489,10 +495,11 @@
+ ) -> bool {
+     use winit::event::TouchPhase;
+     if phase == TouchPhase::Started {
+-        if !menu || owner.is_some() {
++        if !menu {
+             return false;
+         }
+         *owner = Some(id);
++        return true;
+     }
+     if *owner != Some(id) {
+         return false;
+@@ -522,15 +529,26 @@
+     }
+ 
+     #[test]
+-    fn other_fingers_cannot_release_or_replace_the_menu_mouse() {
++    fn a_new_finger_takes_the_menu_mouse_and_the_old_one_cannot_release_it() {
+         let mut owner = None;
+         assert!(route_menu_mouse_touch(&mut owner, 1, Started, true));
+-        assert!(!route_menu_mouse_touch(&mut owner, 2, Started, true));
+-        assert!(!route_menu_mouse_touch(&mut owner, 2, Ended, false));
+-        assert_eq!(owner, Some(1));
+-        assert!(route_menu_mouse_touch(&mut owner, 1, Ended, false));
+         assert!(route_menu_mouse_touch(&mut owner, 2, Started, true));
+-        assert!(route_menu_mouse_touch(&mut owner, 2, Cancelled, true));
++        assert_eq!(owner, Some(2));
++        // The finger that lost the slot must not release the current press.
++        assert!(!route_menu_mouse_touch(&mut owner, 1, Ended, false));
++        assert_eq!(owner, Some(2));
++        assert!(route_menu_mouse_touch(&mut owner, 2, Ended, false));
++        assert_eq!(owner, None);
++    }
++
++    #[test]
++    fn a_lost_lift_does_not_lock_the_menus() {
++        let mut owner = None;
++        assert!(route_menu_mouse_touch(&mut owner, 7, Started, true));
++        // The lift never arrives (a system gesture took the touch).
++        assert!(route_menu_mouse_touch(&mut owner, 7, Started, true));
++        assert_eq!(owner, Some(7));
++        assert!(route_menu_mouse_touch(&mut owner, 7, Ended, false));
+         assert_eq!(owner, None);
+     }
+ 
+@@ -572,6 +590,22 @@
+             if let App::Ready(game) = self {
+                 #[cfg(target_os = "ios")]
+                 game.host.track_ios_touch(event_loop, touch);
++                // Documents/engine.log: a touch that never reaches a button has
++                // to be distinguishable from one the shell never forwarded.
++                #[cfg(target_os = "ios")]
++                if matches!(touch.phase, winit::event::TouchPhase::Started) {
++                    use std::sync::atomic::{AtomicU32, Ordering};
++                    static STARTS: AtomicU32 = AtomicU32::new(0);
++                    if STARTS.fetch_add(1, Ordering::Relaxed) < 24 {
++                        eprintln!(
++                            "Horizon: touch start id={} gui={} owner={:?} hidden_ui={}",
++                            touch.id,
++                            game.host.gui_takes_touch(),
++                            game.host.menu_mouse_touch,
++                            game.host.default_touch_ui_hidden(),
++                        );
++                    }
++                }
+                 if (game.host.gui_takes_touch()
+                     || (touch.phase != winit::event::TouchPhase::Started
+                         && game.host.touch.touchpad_contact_was_reset(touch.id as u64)))
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -9093,6 +9093,9 @@
+                 self.ios_direct_touches.clear();
+                 crate::entry::note_ios_touch_input();
+                 self.set_ios_keyboard_mouse_mode(event_loop, false);
++                // The finger that owned a menu's synthetic mouse press will
++                // never send its lift across a focus loss; drop the claim here.
++                self.menu_mouse_touch = None;
+             }
+             self.reset_touchpad_context(event_loop, None);
+             self.touchpad_debug_modifier = None;

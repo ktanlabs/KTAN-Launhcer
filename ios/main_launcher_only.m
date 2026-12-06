@@ -884,7 +884,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     UIButton *launch = [self button:@"启动游戏" action:@selector(launchTapped) primary:YES];
     launch.titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
     [launch.heightAnchor constraintEqualToConstant:50.0].active = YES;
-    UILabel *hint = [self label:@"启动器与游戏端分离；版本、模组和账号由 NCLR 管理。"
+    UILabel *hint = [self label:@"启动器与游戏端分离；版本、模组和账号由 Ktan 管理。"
                            size:10.0 weight:UIFontWeightRegular
                           color:NCLRColor(0.45, 0.55, 0.63, 1.0)];
     UIStackView *heroStack = [[UIStackView alloc] initWithArrangedSubviews:
@@ -1319,7 +1319,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
 
     UIView *mode = [self card];
     UILabel *modeTitle = [self eyebrow:@"启动器架构"];
-    UILabel *modeText = [self label:@"NCLR 只运行启动器本身：账号、版本、模组、设置都在这里管理。游戏端是独立应用，通过 nclr-game:// 接收版本；不需要退出启动器，也不再使用单生命周期切换。"
+    UILabel *modeText = [self label:@"Ktan 只运行启动器本身：账号、版本、模组、设置都在这里管理。游戏端是独立应用，通过 nclr-game:// 接收版本；不需要退出启动器，也不再使用单生命周期切换。"
                                   size:12.0 weight:UIFontWeightRegular
                                  color:NCLRColor(0.66, 0.76, 0.84, 1.0)];
     UIStackView *modeStack = [[UIStackView alloc] initWithArrangedSubviews:@[modeTitle, modeText]];
@@ -1359,7 +1359,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
 
     UIView *about = [self card];
     UILabel *aboutTitle = [self eyebrow:@"关于"];
-    UILabel *aboutText = [self label:@"NCLR Launcher L1 · 开发者测试版\n作者 ZRXMAXLNX、可心\nMinecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。"
+    UILabel *aboutText = [self label:@"Ktan Launcher L1 · 开发者测试版\n作者 ZRXMAXLNX、可心\nMinecraft 是 Mojang / Microsoft 的产品；本项目不是官方产品。"
                                   size:11.0 weight:UIFontWeightRegular
                                  color:NCLRColor(0.6, 0.7, 0.78, 1.0)];
     UIStackView *aboutStack = [[UIStackView alloc] initWithArrangedSubviews:@[aboutTitle, aboutText]];
