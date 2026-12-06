@@ -496,23 +496,24 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 }
 
 static UIColor *NCLRSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.055 green:0.070 blue:0.094 alpha:1]
+    // Classic iOS: white glossy cards on a linen canvas.
+    return NCLRDarkMode ? [UIColor colorWithRed:0.10 green:0.11 blue:0.14 alpha:1]
                         : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1];
 }
 
 static UIColor *NCLRCanvas(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.020 green:0.027 blue:0.040 alpha:1]
-                        : [UIColor colorWithRed:0.937 green:0.957 blue:0.980 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.05 green:0.06 blue:0.09 alpha:1]
+                        : [UIColor colorWithRed:0.92 green:0.91 blue:0.89 alpha:1];
 }
 
 static UIColor *NCLRSunkenSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.010 green:0.016 blue:0.026 alpha:1]
-                        : [UIColor colorWithRed:0.906 green:0.929 blue:0.957 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.04 green:0.05 blue:0.08 alpha:1]
+                        : [UIColor colorWithRed:0.88 green:0.87 blue:0.85 alpha:1];
 }
 
 static UIColor *NCLRRaisedSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.086 green:0.110 blue:0.145 alpha:1]
-                        : [UIColor colorWithRed:0.945 green:0.961 blue:0.980 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.13 green:0.14 blue:0.18 alpha:1]
+                        : [UIColor colorWithRed:0.96 green:0.96 blue:0.95 alpha:1];
 }
 
 static UIColor *NCLRBorder(void) {
@@ -522,8 +523,9 @@ static UIColor *NCLRBorder(void) {
 
 /// The icon's brightest gradient stop (#7FC4F9); its glow is the same blue.
 static UIColor *NCLRAccent(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.498 green:0.769 blue:0.976 alpha:1]
-                        : [UIColor colorWithRed:0.06 green:0.36 blue:0.66 alpha:1];
+    // Classic iOS glossy blue.
+    return NCLRDarkMode ? [UIColor colorWithRed:0.35 green:0.65 blue:1.0 alpha:1]
+                        : [UIColor colorWithRed:0.12 green:0.47 blue:0.95 alpha:1];
 }
 
 /// A dimmer accent for glows and outlines that must not shout.
@@ -789,7 +791,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v11 (invalidate stale ship.hzr3 + touch state on update)");
+    NCLRLog(@"ktan build: launcher-v12 (registry browser, update check, repair)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -4179,12 +4181,10 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = NCLRSurface();
-    card.layer.cornerRadius = 18.0;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    // A hairline of the brand blue instead of a grey rule: the cards separate
-    // by light, the way the icon's glow does.
+    card.layer.cornerRadius = 12.0;
+    // Classic iOS: light gray hairline instead of brand-blue rule.
     card.layer.borderWidth = 1.0;
-    card.layer.borderColor = [NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.10 : 0.14].CGColor;
+    card.layer.borderColor = (NCLRDarkMode ? [UIColor colorWithWhite:0.22 alpha:1] : [UIColor colorWithWhite:0.82 alpha:1]).CGColor;
     card.clipsToBounds = YES;
     return card;
 }
@@ -4193,7 +4193,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
-    button.layer.cornerRadius = 12.0;
+    button.layer.cornerRadius = 8.0;
     button.translatesAutoresizingMaskIntoConstraints = NO;
     [button.heightAnchor constraintGreaterThanOrEqualToConstant:42.0].active = YES;
     if (primary) {
@@ -4407,6 +4407,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 @property (nonatomic) BOOL checkingAccount;
 @property (nonatomic, copy) NSString *validatedCommunityToken;
 @property (nonatomic, strong) NSDate *communityValidationTime;
+@property (nonatomic, strong) UIView *updateBanner;
+@property (nonatomic, strong) UILabel *updateLabel;
 @end
 
 @implementation NCLRHomeController
@@ -4436,6 +4438,30 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupPage];
+
+    // Update banner (hidden until a newer GitHub release is found).
+    UIView *banner = [self card];
+    banner.hidden = YES;
+    UILabel *ul = [self label:@"Update available" size:13 weight:UIFontWeightSemibold color:UIColor.whiteColor];
+    UILabel *ud = [self label:@"" size:11 weight:UIFontWeightRegular color:[UIColor colorWithWhite:0.75 alpha:1]];
+    ud.numberOfLines = 0;
+    UIButton *ub = [self button:@"Open release" action:@selector(openUpdateTapped) primary:YES];
+    UIStackView *us = [[UIStackView alloc] initWithArrangedSubviews:@[ul, ud, ub]];
+    us.axis = UILayoutConstraintAxisVertical;
+    us.spacing = 6;
+    us.translatesAutoresizingMaskIntoConstraints = NO;
+    [banner addSubview:us];
+    [NSLayoutConstraint activateConstraints:@[
+        [us.leadingAnchor constraintEqualToAnchor:banner.leadingAnchor constant:16],
+        [us.trailingAnchor constraintEqualToAnchor:banner.trailingAnchor constant:-16],
+        [us.topAnchor constraintEqualToAnchor:banner.topAnchor constant:12],
+        [us.bottomAnchor constraintEqualToAnchor:banner.bottomAnchor constant:-12],
+    ]];
+    self.updateBanner = banner;
+    self.updateLabel = ud;
+    [self.stack insertArrangedSubview:banner atIndex:0];
+    [self checkForUpdates];
+
     NCLRStore *store = NCLRStore.shared;
     NCLRVersion *selected = store.selected;
 
@@ -4546,6 +4572,9 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         [stage showSkin:skin cape:cape slim:slim];
     }
     [self.stack addArrangedSubview:hero];
+
+    UIButton *repair = [self button:NCLRL(@"修复损坏的 Minecraft 文件") action:@selector(repairFilesTapped) primary:NO];
+    [self.stack addArrangedSubview:repair];
 
     UIStackView *stats = [[UIStackView alloc] init];
     stats.axis = UILayoutConstraintAxisHorizontal;
@@ -4933,6 +4962,69 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 @end
 
+
+- (void)checkForUpdates {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSURL *url = [NSURL URLWithString:@"https://api.github.com/repos/ktanlabs/KTAN-Launhcer/releases/latest"];
+        NSData *data = [NSData dataWithContentsOfURL:url];
+        if (!data) return;
+        id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![json isKindOfClass:NSDictionary.class]) return;
+        NSString *tag = json[@"tag_name"];
+        NSString *htmlUrl = json[@"html_url"];
+        if (tag.length == 0) return;
+        NSString *current = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.7.0";
+        // naive compare: strip non-digits
+        if ([self isNewerVersion:tag than:current]) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.updateLabel.text = [NSString stringWithFormat:@"Ktan Launcher %@ is available (you have %@).", tag, current];
+                self.updateBanner.hidden = NO;
+                objc_setAssociatedObject(self, "updateURL", htmlUrl ?: @"https://github.com/ktanlabs/KTAN-Launhcer/releases/latest", OBJC_ASSOCIATION_COPY_NONATOMIC);
+            });
+        }
+    });
+}
+
+- (BOOL)isNewerVersion:(NSString *)remote than:(NSString *)local {
+    // Strip a leading "v"/"V" and any pre-release suffix ("-rc1").
+    NSString *rStr = [remote stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([rStr hasPrefix:@"v"] || [rStr hasPrefix:@"V"]) rStr = [rStr substringFromIndex:1];
+    if ([rStr containsString:@"-"]) rStr = [[rStr componentsSeparatedByString:@"-"] firstObject];
+    NSString *lStr = [local stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([lStr hasPrefix:@"v"] || [lStr hasPrefix:@"V"]) lStr = [lStr substringFromIndex:1];
+    if ([lStr containsString:@"-"]) lStr = [[lStr componentsSeparatedByString:@"-"] firstObject];
+    NSArray *r = [rStr componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]];
+    NSArray *l = [lStr componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"."]];
+    NSInteger n = MAX(r.count, l.count);
+    for (NSInteger i = 0; i < n; i++) {
+        NSInteger rv = (i < (NSInteger)r.count) ? [r[i] integerValue] : 0;
+        NSInteger lv = (i < (NSInteger)l.count) ? [l[i] integerValue] : 0;
+        if (rv > lv) return YES;
+        if (rv < lv) return NO;
+    }
+    return NO;
+}
+
+- (void)openUpdateTapped {
+    NSString *url = objc_getAssociatedObject(self, "updateURL");
+    if (url.length == 0) url = @"https://github.com/ktanlabs/KTAN-Launhcer/releases/latest";
+    NSURL *u = [NSURL URLWithString:url];
+    if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+}
+
+
+- (void)repairFilesTapped {
+    NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client/26.3"];
+    [[NSFileManager defaultManager] removeItemAtPath:resources error:nil];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Repair"
+        message:@"Removed cached resource tree. Run Prepare again to rebuild from your downloaded files."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+    self.resourcesReady = NO;
+    [self checkResources];
+}
+
 @interface NCLRVersionsController : NCLRPageController
 @property (nonatomic, strong) UIView *prepareCard;
 @property (nonatomic, strong) UIProgressView *prepareBar;
@@ -5086,6 +5178,293 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 @end
 
+#pragma mark - Registry Browser
+
+@interface NCLRRegistryEntry : NSObject
+@property (nonatomic, copy) NSString *entryId;
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) NSString *kind;
+@property (nonatomic, copy) NSString *summary;
+@property (nonatomic, copy) NSString *author;
+@property (nonatomic, copy) NSString *version;
+@property (nonatomic, copy) NSString *fileName;
+@property (nonatomic, copy) NSString *sha256;
+@property (nonatomic, assign) long long size;
+@end
+
+@implementation NCLRRegistryEntry
+@end
+
+@interface NCLRRegistryBrowserController : UIViewController <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
+@property (nonatomic, copy) NSArray<NSString *> *kindFilter;
+@property (nonatomic, copy) NSString *targetDirectory;
+@property (nonatomic, copy) NSString *pageTitle;
+@property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) NSArray<NCLRRegistryEntry *> *entries;
+@property (nonatomic, strong) NSArray<NCLRRegistryEntry *> *filtered;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *downloading;
+@end
+
+static NSString *NCLRSHA256OfFile(NSString *path);
+
+@implementation NCLRRegistryBrowserController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = NCLRCanvas();
+    self.downloading = [NSMutableDictionary dictionary];
+    self.entries = @[];
+    self.filtered = @[];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = self.pageTitle ?: @"Registry";
+    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    title.textColor = UIColor.whiteColor;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:title];
+
+    self.searchBar = [[UISearchBar alloc] init];
+    self.searchBar.placeholder = @"Search mods, shaders, packs...";
+    self.searchBar.delegate = self;
+    self.searchBar.translatesAutoresizingMaskIntoConstraints = NO;
+    self.searchBar.searchBarStyle = UISearchBarStyleMinimal;
+    [self.view addSubview:self.searchBar];
+
+    self.statusLabel = [[UILabel alloc] init];
+    self.statusLabel.text = @"Loading registry...";
+    self.statusLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    self.statusLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.statusLabel];
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 92;
+    self.tableView.backgroundColor = UIColor.clearColor;
+    [self.view addSubview:self.tableView];
+
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.spinner.color = NCLRAccent();
+    self.spinner.hidesWhenStopped = YES;
+    self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.spinner];
+    [self.spinner startAnimating];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"Close" forState:UIControlStateNormal];
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:close];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [close.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8],
+        [close.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [title.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [title.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
+        [title.trailingAnchor constraintLessThanOrEqualToAnchor:close.leadingAnchor constant:-8],
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8],
+        [self.searchBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8],
+        [self.searchBar.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8],
+        [self.statusLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:6],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+    ]];
+
+    [self fetchIndex];
+}
+
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)fetchIndex {
+    NSURL *url = [NSURL URLWithString:@"https://dl.playhorizon.dev/mods/index.json"];
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.spinner stopAnimating];
+            if (err || !data) {
+                self.statusLabel.text = @"Failed to load registry.";
+                return;
+            }
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if (![json isKindOfClass:NSDictionary.class]) {
+                self.statusLabel.text = @"Bad registry response.";
+                return;
+            }
+            NSArray *mods = json[@"mods"];
+            if (![mods isKindOfClass:NSArray.class]) {
+                self.statusLabel.text = @"No mods in registry.";
+                return;
+            }
+            NSMutableArray *out = [NSMutableArray array];
+            for (NSDictionary *m in mods) {
+                if (![m isKindOfClass:NSDictionary.class]) continue;
+                NSString *kind = m[@"kind"] ?: @"";
+                if (self.kindFilter.count > 0 && ![self.kindFilter containsObject:kind]) continue;
+                NCLRRegistryEntry *e = [NCLRRegistryEntry new];
+                e.entryId = m[@"id"];
+                e.name = m[@"name"] ?: e.entryId;
+                e.kind = kind;
+                e.summary = m[@"summary"] ?: @"";
+                NSArray *authors = m[@"authors"];
+                e.author = [authors isKindOfClass:NSArray.class] ? [authors componentsJoinedByString:@", "] : @"";
+                e.version = m[@"version"] ?: @"";
+                e.fileName = m[@"file"];
+                e.sha256 = m[@"sha256"];
+                e.size = [m[@"size"] longLongValue];
+                [out addObject:e];
+            }
+            self.entries = out;
+            [self applyFilter];
+            self.statusLabel.text = [NSString stringWithFormat:@"%lu entries", (unsigned long)self.filtered.count];
+        });
+    }];
+    [task resume];
+}
+
+- (void)applyFilter {
+    NSString *q = self.searchBar.text ?: @"";
+    q = [q lowercaseString];
+    if (q.length == 0) {
+        self.filtered = self.entries;
+    } else {
+        NSMutableArray *out = [NSMutableArray array];
+        for (NCLRRegistryEntry *e in self.entries) {
+            NSString *hay = [[NSString stringWithFormat:@"%@ %@ %@ %@", e.name, e.summary, e.author, e.kind] lowercaseString];
+            if ([hay containsString:q]) [out addObject:e];
+        }
+        self.filtered = out;
+    }
+    [self.tableView reloadData];
+    self.statusLabel.text = [NSString stringWithFormat:@"%lu entries", (unsigned long)self.filtered.count];
+}
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    [self applyFilter];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.filtered.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"cell"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"cell"];
+    NCLRRegistryEntry *e = self.filtered[indexPath.row];
+    cell.textLabel.text = [NSString stringWithFormat:@"%@  v%@", e.name, e.version];
+    cell.textLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    cell.textLabel.textColor = UIColor.whiteColor;
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@ · %lld KB\n%@",
+        e.kind, e.author, e.size / 1024, e.summary];
+    cell.detailTextLabel.numberOfLines = 3;
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    cell.backgroundColor = UIColor.clearColor;
+
+    NSString *key = e.entryId ?: e.fileName;
+    BOOL busy = self.downloading[key].boolValue;
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    [btn setTitle:busy ? @"..." : @"Download" forState:UIControlStateNormal];
+    btn.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    btn.tag = indexPath.row;
+    [btn addTarget:self action:@selector(downloadTapped:) forControlEvents:UIControlEventTouchUpInside];
+    btn.frame = CGRectMake(0, 0, 88, 32);
+    cell.accessoryView = btn;
+    return cell;
+}
+
+- (void)downloadTapped:(UIButton *)sender {
+    NSInteger row = sender.tag;
+    if (row < 0 || row >= (NSInteger)self.filtered.count) return;
+    NCLRRegistryEntry *e = self.filtered[row];
+    NSString *key = e.entryId ?: e.fileName;
+    if (self.downloading[key].boolValue) return;
+    if (e.fileName.length == 0) {
+        [self showAlert:@"No file" message:@"This entry has no downloadable file."];
+        return;
+    }
+    self.downloading[key] = @YES;
+    [self.tableView reloadData];
+
+    NSString *dir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject
+        stringByAppendingPathComponent:self.targetDirectory ?: @"horizon-mods"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *dest = [dir stringByAppendingPathComponent:e.fileName];
+    NSString *enc = [e.fileName stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: e.fileName;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://dl.playhorizon.dev/mods/files/%@", enc]];
+
+    __weak typeof(self) weakSelf = self;
+    NSURLSessionDownloadTask *task = [[NSURLSession sharedSession] downloadTaskWithURL:url completionHandler:^(NSURL *location, NSURLResponse *resp, NSError *err) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            weakSelf.downloading[key] = @NO;
+            if (err || !location) {
+                [weakSelf showAlert:@"Download failed" message:err.localizedDescription ?: @"Unknown error"];
+                [weakSelf.tableView reloadData];
+                return;
+            }
+            [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+            NSError *moveErr = nil;
+            [[NSFileManager defaultManager] moveItemAtURL:location toURL:[NSURL fileURLWithPath:dest] error:&moveErr];
+            if (moveErr) {
+                [weakSelf showAlert:@"Save failed" message:moveErr.localizedDescription];
+                [weakSelf.tableView reloadData];
+                return;
+            }
+            if (e.sha256.length > 0) {
+                NSString *actual = NCLRSHA256OfFile(dest);
+                if (![actual isEqualToString:e.sha256]) {
+                    [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+                    [weakSelf showAlert:@"Checksum mismatch" message:@"Downloaded file does not match the registry. Removed."];
+                    [weakSelf.tableView reloadData];
+                    return;
+                }
+            }
+            [weakSelf showAlert:@"Downloaded" message:[NSString stringWithFormat:@"%@ saved to %@.", e.name, weakSelf.targetDirectory]];
+            [weakSelf.tableView reloadData];
+        });
+    }];
+    [task resume];
+}
+
+- (void)showAlert:(NSString *)title message:(NSString *)message {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+@end
+
+static NSString *NCLRSHA256OfFile(NSString *path) {
+    NSInputStream *stream = [NSInputStream inputStreamWithFileAtPath:path];
+    [stream open];
+    CC_SHA256_CTX ctx;
+    CC_SHA256_Init(&ctx);
+    uint8_t buf[65536];
+    NSInteger n;
+    while ((n = [stream read:buf maxLength:sizeof(buf)]) > 0) {
+        CC_SHA256_Update(&ctx, buf, (CC_LONG)n);
+    }
+    if (n < 0) { [stream close]; return nil; }
+    [stream close];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256_Final(digest, &ctx);
+    NSMutableString *s = [NSMutableString stringWithCapacity:CC_SHA256_DIGEST_LENGTH*2];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [s appendFormat:@"%02x", digest[i]];
+    return s;
+}
+
+
 @interface NCLRModsController : NCLRPageController <UIDocumentPickerDelegate>
 @end
 
@@ -5096,6 +5475,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     [self.stack addArrangedSubview:[self headerWithTitle:NCLRL(@"模组")
                                                 subtitle:NCLRL(@"导入、启用和删除本地模组")
                                              actionTitle:NCLRL(@"导入模组") action:@selector(importTapped)]];
+    UIButton *browseMods = [self button:NCLRL(@"浏览模组仓库") action:@selector(browseModsTapped) primary:NO];
+    [self.stack addArrangedSubview:browseMods];
     NSString *refusals = NCLRWasmRefusalText();
     if (refusals.length > 0) {
         UIView *warning = [self card];
@@ -5196,6 +5577,16 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     }
     [NCLRStore.shared setMod:NCLRStore.shared.mods[sender.tag] enabled:sender.on];
 }
+
+- (void)browseModsTapped {
+    NCLRRegistryBrowserController *vc = [NCLRRegistryBrowserController new];
+    vc.pageTitle = @"Mod registry";
+    vc.targetDirectory = @"horizon-mods";
+    vc.kindFilter = @[@"mod", @"native-mod", @"datapack"];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:nav animated:YES completion:nil];
+}
 @end
 
 @interface NCLRPackController : NCLRPageController <UIDocumentPickerDelegate>
@@ -5230,6 +5621,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     [self.stack addArrangedSubview:[self headerWithTitle:self.pageTitle ?: NCLRL(@"文件")
                                                 subtitle:self.pageSubtitle ?: NCLRL(@"导入本地文件")
                                              actionTitle:NCLRL(@"导入") action:@selector(importTapped)]];
+    UIButton *browsePacks = [self button:NCLRL(@"浏览仓库") action:@selector(browsePacksTapped) primary:NO];
+    [self.stack addArrangedSubview:browsePacks];
     NSArray<NSString *> *files = [[NSFileManager defaultManager]
         contentsOfDirectoryAtPath:self.directoryPath error:nil];
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
@@ -5291,6 +5684,20 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
                             size:10.0 weight:UIFontWeightRegular
                            color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
     [self.stack addArrangedSubview:note];
+}
+
+- (void)browsePacksTapped {
+    NCLRRegistryBrowserController *vc = [NCLRRegistryBrowserController new];
+    vc.pageTitle = (self.directoryName && [self.directoryName isEqualToString:@"shaderpacks"]) ? @"Shader registry" : @"Pack registry";
+    vc.targetDirectory = self.directoryName ?: @"resourcepacks";
+    if (self.directoryName && [self.directoryName isEqualToString:@"shaderpacks"]) {
+        vc.kindFilter = @[@"shader", @"shaderpack"];
+    } else {
+        vc.kindFilter = @[@"resourcepack"];
+    }
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:nav animated:YES completion:nil];
 }
 
 - (void)importTapped {
