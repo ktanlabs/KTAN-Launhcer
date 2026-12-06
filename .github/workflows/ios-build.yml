@@ -53,6 +53,13 @@ jobs:
           # that can corrupt state and hang the app. Aborting turns a panic
           # into a clean SIGABRT that the shell's signal handler logs.
           RUSTFLAGS: -C panic=abort
+          # The `fast` profile trades optimisation for build speed (16 codegen
+          # units, incremental). This is the package that ships, so compile it
+          # with four larger units, where the optimiser can inline across a
+          # whole tick, mesher or renderer pass instead of one at a time. LTO is
+          # left off: a staticlib is linked by clang, not rustc.
+          CARGO_PROFILE_FAST_CODEGEN_UNITS: '4'
+          CARGO_PROFILE_FAST_INCREMENTAL: 'false'
         run: |
           set -euxo pipefail
           cd "$HORIZON_DIR"

@@ -789,7 +789,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v5 (splash deadline, optical brand mark)");
+    NCLRLog(@"ktan build: launcher-v6 (world-tap aiming, automatic keyboard, live touch contacts)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -1242,6 +1242,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *activeTouches;
 - (void)forwardTouches:(NSSet<UITouch *> *)touches phase:(NSInteger)phase;
 - (void)cancelActiveTouches;
+- (void)pruneLostTouchesIn:(NSSet<UITouch *> * _Nullable)touches;
 @end
 
 @implementation NCLRTouchForwarder
@@ -1280,8 +1281,36 @@ static BOOL NCLRNeedsTouchBridge(void) {
     self.activeCount = 0;
 }
 
+/// UIKit can stop delivering a finger it already gave us: the app goes to the
+/// background, another window's overlay (a host app, a system panel) takes the
+/// touches, or the scene changes. That contact never lifts, so the engine keeps
+/// its joystick or its held button down for good and every later touch behaves
+/// as if it were the same finger. Each event carries the full live set, so
+/// anything tracked but no longer there is cancelled here.
+- (void)pruneLostTouchesIn:(NSSet<UITouch *> *)touches {
+    if (self.activeTouches.count == 0 || !touches) return;
+    NSMutableSet<NSNumber *> *live = [NSMutableSet setWithCapacity:touches.count];
+    for (UITouch *touch in touches) {
+        [live addObject:@((uintptr_t)touch)];
+    }
+    NSMutableArray<NSNumber *> *lost = nil;
+    for (NSNumber *key in self.activeTouches) {
+        if ([live containsObject:key]) continue;
+        if (!lost) lost = [NSMutableArray array];
+        [lost addObject:key];
+    }
+    for (NSNumber *key in lost) {
+        uint64_t touch_id = 0x8000000000000000ULL | (uint64_t)key.unsignedLongLongValue;
+        horizon_ios_touch(touch_id, 3, 0.0, 0.0);
+        [self.activeTouches removeObject:key];
+    }
+    if (lost.count > 0) {
+        self.activeCount = (NSInteger)self.activeTouches.count;
+    }
+}
+
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    (void)event;
+    [self pruneLostTouchesIn:event.allTouches];
     static NSInteger began;
     if (began < 3) {
         began++;
@@ -1302,7 +1331,10 @@ static BOOL NCLRNeedsTouchBridge(void) {
     }
     self.cancelsTouchesInView = YES;
     [self forwardTouches:touches phase:0];
-    self.activeCount += (NSInteger)touches.count;
+    // Count the live set instead of a running tally: a start UIKit repeated or
+    // a lift that never came must not leave the recognizer believing a finger
+    // is still down after the last one left.
+    self.activeCount = (NSInteger)self.activeTouches.count;
     // Restore the key window only after the press is delivered. Making a window
     // key in the middle of `touchesBegan` re-focuses the scene, and UIKit can
     // cancel the very finger this gesture recognizer just claimed, so every tap
@@ -1316,15 +1348,15 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    (void)event;
+    [self pruneLostTouchesIn:event.allTouches];
     [self forwardTouches:touches phase:1];
     [self setState:UIGestureRecognizerStateChanged];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    (void)event;
+    [self pruneLostTouchesIn:event.allTouches];
     [self forwardTouches:touches phase:2];
-    self.activeCount -= (NSInteger)touches.count;
+    self.activeCount = (NSInteger)self.activeTouches.count;
     if (self.activeCount <= 0) {
         self.activeCount = 0;
         [self setState:UIGestureRecognizerStateEnded];
@@ -1332,9 +1364,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    (void)event;
+    [self pruneLostTouchesIn:event.allTouches];
     [self forwardTouches:touches phase:3];
-    self.activeCount -= (NSInteger)touches.count;
+    self.activeCount = (NSInteger)self.activeTouches.count;
     if (self.activeCount <= 0) {
         self.activeCount = 0;
         [self setState:UIGestureRecognizerStateCancelled];
@@ -1554,6 +1586,11 @@ static BOOL NCLRNeedsTouchBridge(void) {
         }
         [self.keysDown removeAllObjects];
         horizon_ios_gamepad_state(0, 0, 0, 0, 0, 0, 0);
+        // A finger down when the app loses the screen never lifts here.
+        [self.touchForwarder cancelActiveTouches];
+    } else if ([note.name isEqualToString:UIApplicationDidBecomeActiveNotification]) {
+        // Whatever the app still believed was held after being away is stale.
+        [self.touchForwarder cancelActiveTouches];
     }
     __weak typeof(self) weakSelf = self;
     NCLRRunOnMain(^{ [weakSelf refreshDevices]; });
@@ -4063,8 +4100,13 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     [super viewDidLayoutSubviews];
     CGFloat width = self.view.bounds.size.width;
     CGFloat pad = width < 560.0 ? 14.0 : (width < 760.0 ? 18.0 : 24.0);
-    self.stackLeading.constant = pad;
-    self.stackTrailing.constant = -pad;
+    // A readable column instead of one paragraph stretched across an iPad:
+    // below 780 points the pages keep their saved insets, above it the column
+    // stays centred and stops growing.
+    CGFloat column = MIN(MAX(width - pad * 2.0, 0.0), 780.0);
+    CGFloat side = MAX(pad, (width - column) / 2.0);
+    self.stackLeading.constant = side;
+    self.stackTrailing.constant = -side;
     UIEdgeInsets inset = self.scroll.contentInset;
     CGFloat originalBottomInset = MAX(16.0, self.view.safeAreaInsets.bottom + 12.0);
     inset.bottom = originalBottomInset / 3.0;
@@ -7262,6 +7304,13 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
         self.editorWorkspace.axis = axis;
         self.inspectorWidth.active = wide;
     }
+    // The preview follows the window instead of a fixed 200 points: on a short
+    // landscape phone it shrinks so the toolbar and the inspector stay reachable
+    // without scrolling, and on a tablet it grows a little.
+    if (self.previewHeight) {
+        CGFloat height = CGRectGetHeight(self.view.bounds);
+        self.previewHeight.constant = MIN(240.0, MAX(132.0, height * 0.32));
+    }
 }
 
 - (UIButton *)canvasTool:(NSString *)symbol label:(NSString *)label action:(SEL)action {
@@ -10058,16 +10107,17 @@ static UIWindow *NCLRIMEKeyWindow(void) {
 static void NCLRTextInputBeginHook(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NCLRTextInput shared] begin];
-        // The keyboard's text view must get its own taps: drop the touch
-        // overlay while the IME is up, restore it when the IME closes.
-        [NCLRHardwareInput.shared setTouchOverlayEnabled:NO];
+        // The game keeps receiving touches while the keyboard is up: the text
+        // view is a 1x1 responder and the touch bridge already skips it, so a
+        // tap on the world or on the field still reaches the game. Dropping the
+        // overlay here made every tap while typing disappear, so nothing could
+        // take the focus away from the field and the keyboard could not close.
     });
 }
 
 static void NCLRTextInputEndHook(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         [[NCLRTextInput shared] end];
-        [NCLRHardwareInput.shared setTouchOverlayEnabled:YES];
     });
 }
 

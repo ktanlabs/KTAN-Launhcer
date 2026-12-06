@@ -63,7 +63,7 @@ diff against upstream unreadable for reviewers.
 | **Accounts** | Microsoft & official Minecraft account login |
 | **Versions** | Mojang official version manifest + on-device resource preparation |
 | **Content** | Versions, mods, shaders and resource packs management |
-| **Touch** | Editable touch layout, button sizes & positions, permanent system-keyboard button |
+| **Touch** | Editable touch layout, button sizes & positions, tap-to-act / hold-to-mine aiming, contextual shield and offhand buttons, automatic system keyboard, independent multi-finger input |
 | **Input** | Tap & toggle trigger modes, gyroscope view with sensitivity and axis inversion, external keyboard & mouse |
 | **Networking** | LAN and server multiplayer |
 | **Rendering** | Metal rendering, high-refresh-rate display |

@@ -1,0 +1,226 @@
+diff --git a/crates/horizon-client-render/src/touch.rs b/crates/horizon-client-render/src/touch.rs
+index 1b89d03..8957bdf 100644
+--- a/crates/horizon-client-render/src/touch.rs
++++ b/crates/horizon-client-render/src/touch.rs
+@@ -103,6 +103,8 @@ pub struct TouchControls {
+     pub projectile_crosshair: bool,
+     /// The player has a shield, so the shield button may show.
+     pub shield_available: bool,
++    /// The offhand holds an item, so the swap-hands button may show.
++    pub offhand_available: bool,
+     /// Only the shortcut buttons (chat, pause, settings, F3, F5): a keyboard
+     /// or controller moves the player.
+     pub auxiliary_only: bool,
+@@ -310,10 +312,29 @@ impl TouchControls {
+             if self.mounted && c == Control::Jump && !self.mount_can_jump { return false; }
+             if self.boat && c == Control::Sprint { return false; }
+             if c == Control::Keyboard { return false; }
++            // Aiming happens on the world here: a tap acts where the crosshair
++            // points and a hold keeps acting (mining, drawing a bow), so the
++            // fixed action buttons are gone for good. The launcher's keymap
++            // names every control it knows, which used to bring both of them
++            // back on top of the world in aiming mode.
++            if matches!(c, Control::Attack | Control::Use) {
++                return false;
++            }
++            // A shield and an offhand item are contextual: the launcher's
++            // keymap cannot know what is equipped, and with the action buttons
++            // gone these are the only way to raise a shield or swap hands. The
++            // buttons appear exactly while they would do something.
++            if c == Control::Shield {
++                return self.shield_available && self.settings.shield_button;
++            }
++            if c == Control::Offhand {
++                return self.offhand_available || self.settings.offhand_button;
++            }
+         }
+         if c == Control::Shield
+             && (!self.shield_available
+                 || (self.force_crosshair
++                    && !self.settings.experimental_pixel_touch
+                     && visibility == layout::FOLLOW_SCHEME
+                     && self.settings.button_visibility[Control::Use as usize]
+                         == layout::FOLLOW_SCHEME))
+@@ -460,7 +481,19 @@ impl TouchControls {
+     }
+ 
+     fn world_gestures(&self) -> bool {
+-        !self.settings.crosshair() || self.settings.crosshair_gestures
++        // The experimental controls always act on the world: they no longer
++        // draw attack and use buttons, so a tap and a hold are the only way to
++        // play, in the aiming schemes as much as in the tap ones.
++        self.settings.experimental_pixel_touch
++            || !self.settings.crosshair()
++            || self.settings.crosshair_gestures
++    }
++
++    /// How many fingers the controls still hold (buttons, the joystick or the
++    /// world). A lift the shell never sent for its start is dropped without
++    /// touching these.
++    pub fn contact_count(&self) -> usize {
++        self.fingers.len()
+     }
+ 
+     /// One touch event: finger `id` at `point` (0..1 of the surface), as it
+diff --git a/crates/horizon-client-render/src/touch/pixel_controls.rs b/crates/horizon-client-render/src/touch/pixel_controls.rs
+index 10df092..db21c51 100644
+--- a/crates/horizon-client-render/src/touch/pixel_controls.rs
++++ b/crates/horizon-client-render/src/touch/pixel_controls.rs
+@@ -842,7 +842,9 @@ mod tests {
+                 controls.settings.apply_launcher_keymap(&path);
+                 assert_eq!(controls.settings.dpad(), !joystick);
+                 assert_eq!(controls.settings.crosshair(), crosshair);
+-                assert_eq!(controls.world_gestures(), !crosshair);
++                // The experimental controls act on the world in both
++                // interaction modes, since they draw no action buttons.
++                assert!(controls.world_gestures());
+                 assert_eq!(
+                     controls.settings.layout_mode(),
+                     if !joystick {
+@@ -853,7 +855,9 @@ mod tests {
+                         Mode::Tap
+                     }
+                 );
+-                assert_eq!(controls.visible(Control::Attack), crosshair);
++                // The experimental controls act on the world instead of
++                // drawing fixed attack and use buttons, in every scheme.
++                assert!(!controls.visible(Control::Attack));
+                 controls.settings.save(&path).unwrap();
+                 assert_eq!(layout::Settings::load(&path), controls.settings);
+                 controls.settings.experimental_pixel_touch = false;
+@@ -864,7 +868,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn bedrock_crosshair_world_drags_look_and_taps_do_not_attack() {
++    fn bedrock_crosshair_world_drags_look_and_a_hold_keeps_acting() {
+         let mut controls = controls();
+         controls.settings.bedrock_crosshair = true;
+         let point = [0.6, 0.3];
+@@ -874,14 +878,16 @@ mod tests {
+         } else {
+             panic!("world finger must steer the camera");
+         }
+-        assert_eq!(controls.poll_state().triggers, [0.0; 2]);
+-        assert!(!controls.holding);
+         assert_ne!(controls.update(1, [0.7, 0.35], false, false), [0.0; 2]);
++        // A hold on the world mines at the crosshair: with the action buttons
++        // gone, aiming and acting are the same gesture.
++        assert_eq!(controls.poll_state().triggers, [0.0, 1.0]);
++        assert!(controls.holding);
+         controls.update(1, point, false, true);
+-        assert!(controls.take_tap_with_aim().is_none());
++        // A short tap in the aiming scheme acts too, at the crosshair.
+         controls.update(2, point, true, false);
+         controls.update(2, point, false, true);
+-        assert!(controls.take_tap_with_aim().is_none());
++        assert_eq!(controls.take_tap_with_aim(), Some(([0.5, 0.5], false)));
+     }
+ 
+     #[test]
+diff --git a/crates/horizon-client/src/game/interface/dialogs.rs b/crates/horizon-client/src/game/interface/dialogs.rs
+index a3fc8c5..51e5a41 100644
+--- a/crates/horizon-client/src/game/interface/dialogs.rs
++++ b/crates/horizon-client/src/game/interface/dialogs.rs
+@@ -1190,6 +1190,17 @@ impl Game<'_> {
+             .is_some_and(|open| open.fields.iter().any(Option::is_some))
+     }
+ 
++    /// A dialog's text field has the focus. Clicking anywhere else clears it,
++    /// so the system keyboard comes up for the field the player tapped and goes
++    /// away with the next tap outside it.
++    pub(super) fn dialog_field_focused(&self) -> bool {
++        self.dialogs.open.as_ref().is_some_and(|open| {
++            open.focus
++                .and_then(|index| open.fields.get(index))
++                .is_some_and(Option::is_some)
++        })
++    }
++
+     /// `type TEXT` with a dialog open: into the focused text input, or the
+     /// first one.
+     pub(super) fn dialog_type(&mut self, text: &str) -> bool {
+diff --git a/crates/horizon-client/src/game/interface/ime.rs b/crates/horizon-client/src/game/interface/ime.rs
+index 677fc74..3a696b2 100644
+--- a/crates/horizon-client/src/game/interface/ime.rs
++++ b/crates/horizon-client/src/game/interface/ime.rs
+@@ -12,7 +12,10 @@ impl Game<'_> {
+     /// Whether a text box has focus right now (the fields `ime_commit` can fill).
+     pub(super) fn text_field_focused(&mut self) -> bool {
+         if self.dialog_open() {
+-            return self.dialog_has_text_field();
++            // Only a tapped field owns the keyboard: a dialog full of inputs
++            // must not open with the system keyboard covering it, and clicking
++            // outside the field clears the focus and takes the keyboard away.
++            return self.dialog_field_focused();
+         }
+         if self.title_input_active()
+             && let Some(title) = self.title.as_mut()
+@@ -48,14 +51,19 @@ impl Game<'_> {
+     pub(super) fn sync_ime(&mut self) {
+         let focused = self.text_field_focused();
+         if focused && !self.ime_focus_was_active {
+-            // Opening a text field must not summon the system keyboard. The
+-            // dedicated keyboard button opts in explicitly.
+-            self.ime_hidden = true;
++            // Tapping a text box shows the system keyboard by itself: the tap
++            // that focuses a field is the same intent as pressing the keyboard
++            // button, so the player no longer has to find that button first.
++            // A field that loses the focus (a tap anywhere else, the screen
++            // closing) drops `focused` and hides the keyboard again.
++            self.ime_hidden = false;
+         }
+         self.ime_focus_was_active = focused;
+         if !focused {
+             self.ime_hidden = false;
+         }
++        // The focused box owns the keyboard; the explicit button only toggles
++        // it while that box stays focused.
+         let want = focused && !self.ime_hidden;
+         if want != self.ime_allowed
+             && let Some(window) = &self.window
+diff --git a/crates/horizon-client/src/game/interface/pointer_capture.rs b/crates/horizon-client/src/game/interface/pointer_capture.rs
+index 67108df..9c7d5b4 100644
+--- a/crates/horizon-client/src/game/interface/pointer_capture.rs
++++ b/crates/horizon-client/src/game/interface/pointer_capture.rs
+@@ -259,9 +259,12 @@ impl Game<'_> {
+         let turns = self
+             .touch
+             .update(touch.id as u64, point, started, ended);
+-        if ended && !owned {
++        if ended && !owned && self.touch.contact_count() == 0 {
+             // UIKit can pair a lost start with a later end after a system
+-            // gesture. Drop any latch it left behind instead of mining again.
++            // gesture. Drop any latch it left behind instead of mining again,
++            // but only once no other finger is down: this used to release the
++            // movement a second finger was still holding, which is why walking
++            // and flying could not be pressed together.
+             self.touch.clear();
+         }
+         if turns != [0.0, 0.0] {
+@@ -395,8 +398,10 @@ impl Game<'_> {
+         }
+     }
+ 
+-    /// The dedicated keyboard control: with a focused text field it toggles
++    /// The dedicated keyboard button: with a focused text field it toggles
+     /// the system keyboard; with none it opens chat and asks for the keyboard.
++    /// A field that takes the focus on its own shows the keyboard through
++    /// `sync_ime`, so tapping a text box is enough.
+     pub(crate) fn toggle_keyboard_input(&mut self) {
+         if self.text_field_focused() {
+             let show = !self.ime_allowed;
+diff --git a/crates/horizon-client/src/game/runtime/pixel_touch.rs b/crates/horizon-client/src/game/runtime/pixel_touch.rs
+index 674edb2..c511d11 100644
+--- a/crates/horizon-client/src/game/runtime/pixel_touch.rs
++++ b/crates/horizon-client/src/game/runtime/pixel_touch.rs
+@@ -80,6 +80,9 @@ impl Game<'_> {
+         self.touch.mount_can_jump = self.jumpable_mount();
+         self.touch.mount_jump_charge = self.mount.jump_scale;
+         self.touch.hud_hidden = self.ui.hide_gui;
++        // The swap-hands button follows the offhand: it shows when swapping
++        // would actually change what is in the player's hand.
++        self.touch.offhand_available = self.offhand.is_some();
+         self.touch.hold_uses_item = uses_item;
+         self.touch.projectile_crosshair = projectile;
+         self.touch.force_crosshair = projectile || scoped;
