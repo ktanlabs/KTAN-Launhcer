@@ -12,6 +12,11 @@ python3 "$ROOT/scripts/verify-wasm-ipa.py" "$IPA"
 bash "$ROOT/scripts/check-launcher-source.sh" "$SOURCE"
 source "$ROOT/scripts/ios-swift-support.sh"
 nclr_configure_ios_toolchain
+# Guard against an unset/empty architecture coming from the caller's env.
+ARCH="${ARCH:-arm64}"
+SDK_NAME="${SDK_NAME:-iphoneos}"
+export ARCH SDK_NAME
+printf 'verify: ARCH=%s SDK_NAME=%s SDK=%s\n' "$ARCH" "$SDK_NAME" "${SDK:-}"
 unzip -tq "$IPA"
 
 UPLOAD="$(mktemp -d "${TMPDIR:-/tmp}/nclr-ipa-check.XXXXXX")"

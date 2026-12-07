@@ -187,6 +187,7 @@ trap 'rm -f "$IPA_CANDIDATE" "${IPA_CANDIDATE%.ipa}.manifest.json"' EXIT
 # Publish the requested filename only after the final archive passes.
 if nclr_uses_swift_sidebar "$MAIN_SOURCE"; then
     WASM_STD_DIR="$WASM_STD_DIR" HORIZON_DIR="$HORIZON_DIR" CARGO_TARGET_DIR="$TARGET_DIR" \
+        SDK_NAME="$SDK_NAME" ARCH="$ARCH" \
         bash "$ROOT/scripts/verify-launcher-ipa.sh" "$IPA_CANDIDATE" "$MAIN_SOURCE"
 else
     WASM_STD_DIR="$WASM_STD_DIR" HORIZON_DIR="$HORIZON_DIR" CARGO_TARGET_DIR="$TARGET_DIR" \
