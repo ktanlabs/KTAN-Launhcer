@@ -32,6 +32,21 @@ jobs:
       SIGNING_ENABLED: ${{ secrets.SIGNING_CERTIFICATE_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
+      # The Objective-C sources compile last, after an hour of Rust. Parse them
+      # first with the same flags `nclr_compile_ios_sources` uses, so a typo
+      # fails the job in a minute instead of at the end of the build.
+      - name: Parse Objective-C and Swift sources
+        run: |
+          set -euxo pipefail
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          for source in ios/main_l1.m ios/NCLRTouchpad.m ios/NCLRLocalization.m \
+                          ios/NCLRResourceDownloader.m; do
+            test -f "$source" || continue
+            xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 -isysroot "$sdk" \
+              -fobjc-arc -fsyntax-only -I ios "$source"
+          done
+          xcrun --sdk iphoneos swiftc -sdk "$sdk" -target arm64-apple-ios15.0 \
+            -swift-version 5 -parse ios/NCLRSidebar.swift ios/NCLRLocalization.swift
       - name: Verify Xcode
         run: |
           set -euxo pipefail
