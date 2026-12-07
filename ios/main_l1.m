@@ -6060,13 +6060,13 @@ static NSUInteger const NCLRDownloadQueueLimit = 40;
 @property (nonatomic, strong) UILabel *gameValue;
 @property (nonatomic, strong) UILabel *logValue;
 @property (nonatomic, strong) NSTimer *timer;
-- (UIView *)metricCard:(NSString *)title value:(UILabel **)outValue;
+- (UIView *)metricCard:(NSString *)title value:(UILabel * __strong *)outValue;
 - (void)refresh;
 - (void)closeTapped;
 @end
 
 @implementation NCLRSystemMonitorController
-- (UIView *)metricCard:(NSString *)title value:(UILabel **)outValue {
+- (UIView *)metricCard:(NSString *)title value:(UILabel * __strong *)outValue {
     UIView *card = [self card];
     UILabel *caption = [self eyebrow:title];
     UILabel *value = [self label:@"—" size:15.0 weight:UIFontWeightSemibold

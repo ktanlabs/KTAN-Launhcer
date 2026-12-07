@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label to build on
+        required: false
+        default: xcode-27
+        type: string
 
 permissions:
   contents: read
@@ -16,19 +22,26 @@ env:
 
 jobs:
   build:
-    runs-on: xcode-27
-    timeout-minutes: 120
+    # `xcode-27` is the project's dedicated macOS runner. When it is not
+    # available, dispatch with `runner: macos-latest` so a GitHub-hosted runner
+    # can still produce the IPA (slower, but it always has capacity).
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    timeout-minutes: 240
     env:
       # `secrets` is not readable from a step's `if:`, so it is read once here.
       SIGNING_ENABLED: ${{ secrets.SIGNING_CERTIFICATE_P12 != '' }}
     steps:
       - uses: actions/checkout@v4
-      - name: Verify Xcode 27
+      - name: Verify Xcode
         run: |
           set -euxo pipefail
           xcodebuild -version
-          xcodebuild -version | grep -E '^Xcode 27(\.|$)'
           xcrun --sdk iphoneos --show-sdk-version
+          # Any SDK from Xcode 26 on builds the launcher; the exact Xcode 27
+          # image is preferred, not required.
+          version="$(xcodebuild -version | sed -n 's/^Xcode \([0-9][0-9]*\).*/\1/p' | head -1)"
+          test -n "$version"
+          test "$version" -ge 26
       - name: Install brand icon set
         run: |
           set -euxo pipefail
