@@ -63,12 +63,12 @@ diff against upstream unreadable for reviewers.
 | **Accounts** | Microsoft & official Minecraft account login |
 | **Versions** | Mojang official version manifest + on-device resource preparation |
 | **Content** | Versions, mods, shaders and resource packs management; PlayHorizon and Modrinth catalogues (version-filtered, sha256/sha512-verified installs) |
-| **Touch** | Editable touch layout, button sizes & positions, tap-to-act / hold-to-mine aiming, contextual shield and offhand buttons, automatic system keyboard, independent multi-finger input |
+| **Touch** | Editable touch layout, button sizes & positions, tap-to-act / hold-to-mine aiming, contextual shield and offhand buttons, automatic system keyboard, independent multi-finger input, multiple named layout profiles with atomic switching |
 | **Input** | Tap & toggle trigger modes, gyroscope view with sensitivity and axis inversion, external keyboard & mouse |
 | **Networking** | LAN and server multiplayer |
 | **Rendering** | Metal rendering, high-refresh-rate display |
 | **Mods** | TouchController touch mod (`touch_controller.hmod`), WASM mod memory cap (256–4096 MB) |
-| **Diagnostics** | Crash reports, startup log, engine log (`Documents/`); crash analyzer (signals, exceptions, likely cause); quick/deep resource scan and backup-before-rebuild repair |
+| **Diagnostics** | Crash reports, startup log, engine log (`Documents/`); crash analyzer (signals, exceptions, likely cause); quick/deep resource scan and backup-before-rebuild repair; download queue and read-only system status (memory, uptime, storage, thermal state) |
 
 ---
 

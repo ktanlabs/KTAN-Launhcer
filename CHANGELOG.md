@@ -8,6 +8,40 @@ applicable.
 Published by **Ktan Labs** · Modified build of the open-source NCLR project ·
 Powered by Horizon · Licence: LGPL-3.0.
 
+## [1.9.0] - 2026-12-07
+
+### Added
+- **First-launch guide.** A three-step onboarding runs once on a fresh install:
+  what the launcher is, the touch-controller choice (touchpad or keypad), and a
+  readiness page that reports the selected version and whether the resource tree
+  exists, with a button that starts preparation there. Skipping is always
+  available, and **重新显示首次启动引导** in Settings brings it back.
+- **Control layout profiles.** `Documents/touchpad-profiles/` now holds several
+  named touch layouts, indexed by `Documents/touchpad-profiles.json`. Switching
+  first saves the layout in use and then copies the chosen file over
+  `Documents/touchpad.json`, so a failed switch leaves the previous layout
+  untouched. Profiles can be created, duplicated, renamed and deleted (the
+  active one is protected); the touch page shows the active profile and opens
+  the manager.
+- **Download queue panel.** Resource preparation and Modrinth installs report
+  into one queue (`Documents/download-queue.json`, last 40 entries) that shows
+  title, file, state, percentage and time, and clears finished entries on
+  request. Entries still running when the app exited are marked interrupted at
+  the next launch instead of looking active.
+- **System status panel.** Read-only snapshot refreshed every second: resident
+  and virtual memory from `task_info`, process uptime, free/total storage,
+  thermal state and Low Power Mode, the selected version with the active
+  controller and resource readiness, and the size of the startup log.
+- **Lobby dashboard.** The home page opens with a brand row naming the build and
+  a quick-action card (scan & repair, download queue, system status, layout
+  profiles) instead of one maintenance button.
+
+### Changed
+- The Settings diagnostics card now also opens the download queue and system
+  status panels.
+- `NCLRVersionName` reports `V1.9.0` (it still said `V1.0.0`), so the About card
+  and the brand row show the installed version.
+
 ## [1.8.0] - 2026-12-07
 
 ### Added

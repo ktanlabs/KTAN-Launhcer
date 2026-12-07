@@ -29,6 +29,7 @@
 #include <pthread.h>
 #include <sys/ucontext.h>
 #include <malloc/malloc.h>
+#include <mach/mach.h>
 #include <sys/mman.h>
 #include <errno.h>
 #include <dispatch/dispatch.h>
@@ -799,7 +800,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v13 (modrinth catalogue, backup-on-repair, overlay lifecycle)");
+    NCLRLog(@"ktan build: launcher-v14 (downloaded queue, system status, control profiles, onboarding)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -4442,6 +4443,28 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 
 static char NCLRUpdateURLKey;
 
+// Declared before the lobby: the home page opens these from its quick actions,
+// and a class message needs the interface, not just a forward declaration.
+@interface NCLRDownloadQueueController : NCLRPageController
+@property (nonatomic, strong) UIStackView *rows;
+- (void)reloadRows;
+- (void)clearFinishedTapped;
+- (void)closeTapped;
+@end
+
+@interface NCLRSystemMonitorController : NCLRPageController
+- (void)refresh;
+- (void)closeTapped;
+@end
+
+@interface NCLRControlProfilesController : NCLRPageController
+@property (nonatomic, strong) UIStackView *rows;
+- (void)reloadRows;
+- (void)createTapped;
+- (void)profileActionTapped:(UIButton *)sender;
+- (void)closeTapped;
+@end
+
 @interface NCLRHomeController : NCLRPageController
 @property (nonatomic, strong) UILabel *prepareStatusLabel;
 @property (nonatomic, strong) UIButton *launchButton;
@@ -4461,6 +4484,9 @@ static char NCLRUpdateURLKey;
 - (void)confirmRebuildResources;
 - (void)rebuildResourcesAtPath:(NSString *)root;
 - (void)showMaintenanceReport:(NSString *)title message:(NSString *)message;
+- (void)openDownloadQueue;
+- (void)openSystemMonitor;
+- (void)openControlProfiles;
 @end
 
 @implementation NCLRHomeController
@@ -4625,8 +4651,38 @@ static char NCLRUpdateURLKey;
     }
     [self.stack addArrangedSubview:hero];
 
-    UIButton *repair = [self button:NCLRL(@"扫描与修复 Minecraft 文件") action:@selector(repairFilesTapped) primary:NO];
-    [self.stack addArrangedSubview:repair];
+    // The dashboard replaces a single maintenance button with the four tools a
+    // broken install actually needs, each one tap from the lobby.
+    UIView *quickCard = [self card];
+    UILabel *quickEyebrow = [self eyebrow:NCLRL(@"快捷操作")];
+    UIStackView *quickRowOne = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self button:NCLRL(@"扫描与修复") action:@selector(repairFilesTapped) primary:NO],
+        [self button:NCLRL(@"下载队列") action:@selector(openDownloadQueue) primary:NO],
+    ]];
+    quickRowOne.axis = UILayoutConstraintAxisHorizontal;
+    quickRowOne.spacing = 10.0;
+    quickRowOne.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *quickRowTwo = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self button:NCLRL(@"系统状态") action:@selector(openSystemMonitor) primary:NO],
+        [self button:NCLRL(@"布局配置") action:@selector(openControlProfiles) primary:NO],
+    ]];
+    quickRowTwo.axis = UILayoutConstraintAxisHorizontal;
+    quickRowTwo.spacing = 10.0;
+    quickRowTwo.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *quickBody = [[UIStackView alloc] initWithArrangedSubviews:@[
+        quickEyebrow, quickRowOne, quickRowTwo
+    ]];
+    quickBody.axis = UILayoutConstraintAxisVertical;
+    quickBody.spacing = 10.0;
+    quickBody.translatesAutoresizingMaskIntoConstraints = NO;
+    [quickCard addSubview:quickBody];
+    [NSLayoutConstraint activateConstraints:@[
+        [quickBody.leadingAnchor constraintEqualToAnchor:quickCard.leadingAnchor constant:14.0],
+        [quickBody.trailingAnchor constraintEqualToAnchor:quickCard.trailingAnchor constant:-14.0],
+        [quickBody.topAnchor constraintEqualToAnchor:quickCard.topAnchor constant:12.0],
+        [quickBody.bottomAnchor constraintEqualToAnchor:quickCard.bottomAnchor constant:-12.0],
+    ]];
+    [self.stack addArrangedSubview:quickCard];
 
     UIStackView *stats = [[UIStackView alloc] init];
     stats.axis = UILayoutConstraintAxisHorizontal;
@@ -4690,6 +4746,48 @@ static char NCLRUpdateURLKey;
     [center addObserver:self selector:@selector(prepareProgress:) name:NCLRPrepareProgressNotification object:nil];
     [center addObserver:self selector:@selector(prepareFinished:) name:NCLRPrepareFinishedNotification object:nil];
     [self updateLaunchControlsAnimated:NO];
+
+    // Brand row above everything: the mark, the product name and the build the
+    // reports refer to, so a screenshot names the installed build.
+    UIImage *brandImage = [UIImage imageNamed:@"BrandIcon"];
+    UIImageView *brandIcon = [[UIImageView alloc] initWithImage:brandImage];
+    brandIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [brandIcon.widthAnchor constraintEqualToConstant:34.0].active = YES;
+    [brandIcon.heightAnchor constraintEqualToConstant:34.0].active = YES;
+    brandIcon.isAccessibilityElement = NO;
+    UILabel *brandName = [self label:@"Ktan Launcher" size:15.0 weight:UIFontWeightBold
+                               color:NCLRColor(0.96, 0.96, 0.96, 1.0)];
+    NSString *buildVersion = [NSBundle.mainBundle.infoDictionary[@"NCLRVersionName"] description]
+        ?: [NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] description] ?: @"1.9.0";
+    UILabel *brandDetail = [self label:[NSString stringWithFormat:NCLRL(@"v%@ · Minecraft Java"), buildVersion]
+                                  size:10.0 weight:UIFontWeightRegular
+                                 color:NCLRColor(0.58, 0.58, 0.58, 1.0)];
+    UIStackView *brandLabels = [[UIStackView alloc] initWithArrangedSubviews:@[brandName, brandDetail]];
+    brandLabels.axis = UILayoutConstraintAxisVertical;
+    brandLabels.spacing = 1.0;
+    UIStackView *brandRow = [[UIStackView alloc] initWithArrangedSubviews:@[brandIcon, brandLabels]];
+    brandRow.axis = UILayoutConstraintAxisHorizontal;
+    brandRow.spacing = 10.0;
+    brandRow.alignment = UIStackViewAlignmentCenter;
+    [self.stack insertArrangedSubview:brandRow atIndex:0];
+}
+
+- (void)openDownloadQueue {
+    NCLRDownloadQueueController *queue = [NCLRDownloadQueueController new];
+    queue.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:queue animated:YES completion:nil];
+}
+
+- (void)openSystemMonitor {
+    NCLRSystemMonitorController *monitor = [NCLRSystemMonitorController new];
+    monitor.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:monitor animated:YES completion:nil];
+}
+
+- (void)openControlProfiles {
+    NCLRControlProfilesController *profiles = [NCLRControlProfilesController new];
+    profiles.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:profiles animated:YES completion:nil];
 }
 
 - (void)updateLaunchControlsAnimated:(BOOL)animated {
@@ -5635,6 +5733,465 @@ static NSString *NCLRSHA256OfFile(NSString *path) {
     return s;
 }
 
+#pragma mark - Download queue
+
+/// Transfers start in several places (the resource preparer, the Modrinth
+/// browser, the registry browser) and none of them shares a screen. This queue
+/// is the one list that remembers them: the last 40 entries, their state and
+/// their progress within this run. It is a report, not a resumable transfer
+/// list: an entry still running when the app went away is marked interrupted
+/// on the next launch instead of pretending it is still moving.
+typedef NS_ENUM(NSInteger, NCLRDownloadState) {
+    NCLRDownloadStateQueued = 0,
+    NCLRDownloadStateRunning = 1,
+    NCLRDownloadStateFinished = 2,
+    NCLRDownloadStateFailed = 3,
+};
+
+static NSString *const NCLRDownloadQueueChangedNotification = @"NCLRDownloadQueueChanged";
+static NSUInteger const NCLRDownloadQueueLimit = 40;
+
+@interface NCLRDownloadQueueItem : NSObject
+@property (nonatomic, copy) NSString *identifier;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *detail;
+@property (nonatomic, assign) double progress;
+@property (nonatomic, assign) NCLRDownloadState state;
+@property (nonatomic, strong) NSDate *updatedAt;
+@end
+
+@implementation NCLRDownloadQueueItem
+@end
+
+@interface NCLRDownloadQueue : NSObject
++ (instancetype)shared;
+- (NSArray<NCLRDownloadQueueItem *> *)items;
+- (NSString *)beginItemWithTitle:(NSString *)title detail:(NSString *)detail;
+- (void)updateItem:(NSString *)identifier progress:(double)progress detail:(NSString *)detail;
+- (void)finishItem:(NSString *)identifier error:(NSString *)failure;
+- (void)clearFinished;
+@end
+
+@interface NCLRDownloadQueue ()
+- (NSString *)storagePath;
+- (void)load;
+- (void)persist;
+- (void)notify;
+- (NCLRDownloadQueueItem *)itemWithIdentifier:(NSString *)identifier;
+@end
+
+@implementation NCLRDownloadQueue {
+    NSMutableArray<NCLRDownloadQueueItem *> *_items;
+}
+
++ (instancetype)shared {
+    static NCLRDownloadQueue *queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = [[NCLRDownloadQueue alloc] init]; });
+    return queue;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    _items = [NSMutableArray array];
+    [self load];
+    return self;
+}
+
+- (NSString *)storagePath {
+    return [NCLRDocuments() stringByAppendingPathComponent:@"download-queue.json"];
+}
+
+- (void)load {
+    NSData *data = [NSData dataWithContentsOfFile:[self storagePath]];
+    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![json isKindOfClass:NSArray.class]) return;
+    for (id value in (NSArray *)json) {
+        if (![value isKindOfClass:NSDictionary.class]) continue;
+        NSDictionary *record = value;
+        NSString *identifier = NCLRString(record[@"id"]);
+        if (identifier.length == 0) continue;
+        NCLRDownloadQueueItem *item = [[NCLRDownloadQueueItem alloc] init];
+        item.identifier = identifier;
+        item.title = NCLRString(record[@"title"]) ?: NCLRL(@"下载");
+        item.detail = NCLRString(record[@"detail"]) ?: @"";
+        item.progress = [record[@"progress"] doubleValue];
+        NSInteger state = [record[@"state"] integerValue];
+        item.state = state >= NCLRDownloadStateQueued && state <= NCLRDownloadStateFailed
+            ? (NCLRDownloadState)state : NCLRDownloadStateFinished;
+        item.updatedAt = [NSDate dateWithTimeIntervalSince1970:[record[@"updated"] doubleValue]];
+        if (item.state == NCLRDownloadStateRunning || item.state == NCLRDownloadStateQueued) {
+            item.state = NCLRDownloadStateFailed;
+            item.detail = NCLRL(@"应用已退出，下载中断");
+        }
+        [_items addObject:item];
+    }
+}
+
+- (void)persist {
+    NSMutableArray *records = [NSMutableArray array];
+    @synchronized (self) {
+        for (NCLRDownloadQueueItem *item in _items) {
+            [records addObject:@{
+                @"id": item.identifier ?: @"",
+                @"title": item.title ?: @"",
+                @"detail": item.detail ?: @"",
+                @"progress": @(item.progress),
+                @"state": @(item.state),
+                @"updated": @(item.updatedAt ? item.updatedAt.timeIntervalSince1970 : 0.0),
+            }];
+        }
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:records options:0 error:nil];
+    if (data) [data writeToFile:[self storagePath] atomically:YES];
+}
+
+- (void)notify {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:NCLRDownloadQueueChangedNotification
+                                                          object:nil];
+    });
+}
+
+- (NSArray<NCLRDownloadQueueItem *> *)items {
+    @synchronized (self) {
+        return [_items copy];
+    }
+}
+
+- (NCLRDownloadQueueItem *)itemWithIdentifier:(NSString *)identifier {
+    if (identifier.length == 0) return nil;
+    @synchronized (self) {
+        for (NCLRDownloadQueueItem *item in _items) {
+            if ([item.identifier isEqualToString:identifier]) return item;
+        }
+    }
+    return nil;
+}
+
+- (NSString *)beginItemWithTitle:(NSString *)title detail:(NSString *)detail {
+    NCLRDownloadQueueItem *item = [[NCLRDownloadQueueItem alloc] init];
+    item.identifier = NSUUID.UUID.UUIDString;
+    item.title = title.length > 0 ? title : NCLRL(@"下载");
+    item.detail = detail ?: @"";
+    item.state = NCLRDownloadStateRunning;
+    item.updatedAt = NSDate.date;
+    @synchronized (self) {
+        [_items insertObject:item atIndex:0];
+        while (_items.count > NCLRDownloadQueueLimit) [_items removeLastObject];
+    }
+    [self persist];
+    [self notify];
+    return item.identifier;
+}
+
+- (void)updateItem:(NSString *)identifier progress:(double)progress detail:(NSString *)detail {
+    NCLRDownloadQueueItem *item = [self itemWithIdentifier:identifier];
+    if (!item) return;
+    double clamped = MAX(0.0, MIN(1.0, progress));
+    // A progress callback fires per network chunk; refreshing the panel only
+    // when the number moved avoids rebuilding it dozens of times per second.
+    BOOL changed = fabs(item.progress - clamped) >= 0.005;
+    if (detail.length > 0 && ![item.detail isEqualToString:detail]) {
+        item.detail = detail;
+        changed = YES;
+    }
+    item.progress = clamped;
+    item.updatedAt = NSDate.date;
+    if (changed) [self notify];
+}
+
+- (void)finishItem:(NSString *)identifier error:(NSString *)failure {
+    NCLRDownloadQueueItem *item = [self itemWithIdentifier:identifier];
+    if (!item) return;
+    if (failure.length > 0) {
+        item.state = NCLRDownloadStateFailed;
+        item.detail = failure;
+    } else {
+        item.state = NCLRDownloadStateFinished;
+        item.progress = 1.0;
+    }
+    item.updatedAt = NSDate.date;
+    [self persist];
+    [self notify];
+}
+
+- (void)clearFinished {
+    @synchronized (self) {
+        NSMutableArray *kept = [NSMutableArray array];
+        for (NCLRDownloadQueueItem *item in _items) {
+            if (item.state == NCLRDownloadStateRunning || item.state == NCLRDownloadStateQueued) {
+                [kept addObject:item];
+            }
+        }
+        [_items setArray:kept];
+    }
+    [self persist];
+    [self notify];
+}
+@end
+
+@interface NCLRDownloadQueueController ()
+- (NSString *)stateTextForItem:(NCLRDownloadQueueItem *)item;
+@end
+
+@implementation NCLRDownloadQueueController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    [self setupPage];
+    UILabel *title = [self label:NCLRL(@"下载队列") size:28.0 weight:UIFontWeightBold
+                           color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
+    [self.stack addArrangedSubview:title];
+    [self.stack addArrangedSubview:[self label:
+        NCLRL(@"资源准备、Modrinth 与仓库下载都会记录在这里。未完成的项目在应用退出后会标记为中断。")
+                                            size:11.0 weight:UIFontWeightRegular
+                                           color:NCLRColor(0.62, 0.62, 0.62, 1.0)]];
+
+    UIButton *clear = [self button:NCLRL(@"清除已完成") action:@selector(clearFinishedTapped) primary:NO];
+    UIButton *close = [self button:NCLRL(@"关闭") action:@selector(closeTapped) primary:NO];
+    UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[clear, close]];
+    actions.axis = UILayoutConstraintAxisHorizontal;
+    actions.spacing = 10.0;
+    actions.distribution = UIStackViewDistributionFillEqually;
+    [self.stack addArrangedSubview:actions];
+
+    self.rows = [[UIStackView alloc] init];
+    self.rows.axis = UILayoutConstraintAxisVertical;
+    self.rows.spacing = 10.0;
+    [self.stack addArrangedSubview:self.rows];
+
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadRows)
+                                               name:NCLRDownloadQueueChangedNotification object:nil];
+    [self reloadRows];
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)clearFinishedTapped {
+    [[NCLRDownloadQueue shared] clearFinished];
+}
+
+- (NSString *)stateTextForItem:(NCLRDownloadQueueItem *)item {
+    switch (item.state) {
+        case NCLRDownloadStateQueued: return NCLRL(@"排队中");
+        case NCLRDownloadStateRunning:
+            return [NSString stringWithFormat:NCLRL(@"下载中 %.0f%%"), item.progress * 100.0];
+        case NCLRDownloadStateFinished: return NCLRL(@"已完成");
+        case NCLRDownloadStateFailed: return NCLRL(@"失败");
+    }
+    return @"";
+}
+
+- (void)reloadRows {
+    for (UIView *view in self.rows.arrangedSubviews) {
+        [self.rows removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    NSArray<NCLRDownloadQueueItem *> *items = [NCLRDownloadQueue shared].items;
+    if (items.count == 0) {
+        [self.rows addArrangedSubview:[self label:
+            NCLRL(@"还没有下载记录。运行一次资源准备或在 Modrinth 中安装内容后会出现在这里。")
+                                                size:12.0 weight:UIFontWeightRegular
+                                               color:NCLRColor(0.66, 0.66, 0.66, 1.0)]];
+        return;
+    }
+    NSDateFormatter *format = [[NSDateFormatter alloc] init];
+    format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    format.dateFormat = @"MM-dd HH:mm";
+    for (NCLRDownloadQueueItem *item in items) {
+        UIView *card = [self card];
+        UIColor *stateColor = item.state == NCLRDownloadStateFailed
+            ? NCLRColor(0.95, 0.45, 0.45, 1.0)
+            : (item.state == NCLRDownloadStateRunning ? NCLRAccent()
+                                                      : NCLRColor(0.66, 0.66, 0.66, 1.0));
+        UILabel *itemTitle = [self label:item.title size:13.0 weight:UIFontWeightSemibold
+                                   color:NCLRColor(0.96, 0.96, 0.96, 1.0)];
+        NSString *state = [self stateTextForItem:item];
+        NSString *detailText = item.detail.length > 0
+            ? [NSString stringWithFormat:@"%@ · %@", state, item.detail] : state;
+        UILabel *detail = [self label:detailText size:11.0 weight:UIFontWeightRegular color:stateColor];
+        UILabel *stamp = [self label:item.updatedAt ? [format stringFromDate:item.updatedAt] : @""
+                                  size:10.0 weight:UIFontWeightRegular
+                                 color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
+        UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[itemTitle, detail, stamp]];
+        body.axis = UILayoutConstraintAxisVertical;
+        body.spacing = 4.0;
+        if (item.state == NCLRDownloadStateRunning) {
+            UIProgressView *bar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+            bar.progress = (float)item.progress;
+            bar.progressTintColor = NCLRAccent();
+            bar.trackTintColor = NCLRRaisedSurface();
+            [body addArrangedSubview:bar];
+            bar.accessibilityLabel = item.title;
+            bar.accessibilityValue = [NSString stringWithFormat:@"%.0f%%", item.progress * 100.0];
+        }
+        body.translatesAutoresizingMaskIntoConstraints = NO;
+        [card addSubview:body];
+        [NSLayoutConstraint activateConstraints:@[
+            [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
+            [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
+            [body.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+            [body.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12.0],
+        ]];
+        [self.rows addArrangedSubview:card];
+    }
+}
+@end
+
+#pragma mark - System monitor
+
+/// A read-only snapshot of everything the launcher can see about the device
+/// while the game runs. Nothing here is uploaded, changed or cleared: the panel
+/// exists so a report can name real numbers instead of "it is slow".
+@interface NCLRSystemMonitorController ()
+@property (nonatomic, strong) UILabel *memoryValue;
+@property (nonatomic, strong) UILabel *uptimeValue;
+@property (nonatomic, strong) UILabel *storageValue;
+@property (nonatomic, strong) UILabel *thermalValue;
+@property (nonatomic, strong) UILabel *gameValue;
+@property (nonatomic, strong) UILabel *logValue;
+@property (nonatomic, strong) NSTimer *timer;
+- (UIView *)metricCard:(NSString *)title value:(UILabel **)outValue;
+- (void)refresh;
+- (void)closeTapped;
+@end
+
+@implementation NCLRSystemMonitorController
+- (UIView *)metricCard:(NSString *)title value:(UILabel **)outValue {
+    UIView *card = [self card];
+    UILabel *caption = [self eyebrow:title];
+    UILabel *value = [self label:@"—" size:15.0 weight:UIFontWeightSemibold
+                           color:NCLRColor(0.96, 0.96, 0.96, 1.0)];
+    UIStackView *body = [[UIStackView alloc] initWithArrangedSubviews:@[caption, value]];
+    body.axis = UILayoutConstraintAxisVertical;
+    body.spacing = 5.0;
+    body.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:body];
+    [NSLayoutConstraint activateConstraints:@[
+        [body.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
+        [body.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
+        [body.topAnchor constraintEqualToAnchor:card.topAnchor constant:12.0],
+        [body.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-12.0],
+    ]];
+    if (outValue) *outValue = value;
+    return card;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    [self setupPage];
+    UILabel *title = [self label:NCLRL(@"系统状态") size:28.0 weight:UIFontWeightBold
+                           color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
+    [self.stack addArrangedSubview:title];
+    [self.stack addArrangedSubview:[self label:
+        NCLRL(@"只读快照，每秒刷新一次。用于把卡顿或闪退写成具体数字。")
+                                            size:11.0 weight:UIFontWeightRegular
+                                           color:NCLRColor(0.62, 0.62, 0.62, 1.0)]];
+
+    UIStackView *metrics = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self metricCard:NCLRL(@"内存占用") value:&_memoryValue],
+        [self metricCard:NCLRL(@"运行时间") value:&_uptimeValue],
+        [self metricCard:NCLRL(@"可用存储") value:&_storageValue],
+        [self metricCard:NCLRL(@"设备状态") value:&_thermalValue],
+        [self metricCard:NCLRL(@"游戏与输入") value:&_gameValue],
+        [self metricCard:NCLRL(@"启动日志") value:&_logValue],
+    ]];
+    metrics.axis = UILayoutConstraintAxisVertical;
+    metrics.spacing = 10.0;
+    [self.stack addArrangedSubview:metrics];
+
+    UIButton *close = [self button:NCLRL(@"关闭") action:@selector(closeTapped) primary:NO];
+    [self.stack addArrangedSubview:close];
+
+    [self refresh];
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self
+                                                selector:@selector(refresh) userInfo:nil repeats:YES];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    [self.timer invalidate];
+    self.timer = nil;
+}
+
+- (void)dealloc {
+    [self.timer invalidate];
+}
+
+- (void)closeTapped {
+    [self.timer invalidate];
+    self.timer = nil;
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)refresh {
+    NSByteCountFormatter *sizes = [[NSByteCountFormatter alloc] init];
+    sizes.countStyle = NSByteCountFormatterCountStyleMemory;
+
+    task_basic_info_data_t info;
+    mach_msg_type_number_t count = TASK_BASIC_INFO_COUNT;
+    kern_return_t result = task_info(mach_task_self(), TASK_BASIC_INFO, (task_info_t)&info, &count);
+    if (result == KERN_SUCCESS) {
+        self.memoryValue.text = [NSString stringWithFormat:NCLRL(@"%@（峰值 %@）"),
+            [sizes stringFromByteCount:(long long)info.resident_size],
+            [sizes stringFromByteCount:(long long)info.virtual_size]];
+    } else {
+        self.memoryValue.text = NCLRL(@"无法读取");
+    }
+
+    NSTimeInterval uptime = NSProcessInfo.processInfo.systemUptime;
+    self.uptimeValue.text = [NSString stringWithFormat:NCLRL(@"%ld 小时 %ld 分钟"),
+        (long)(uptime / 3600.0), (long)(((long)uptime % 3600) / 60)];
+
+    NSDictionary *fileSystem = [[NSFileManager defaultManager]
+        attributesOfFileSystemForPath:NCLRDocuments() error:nil];
+    NSNumber *freeBytes = fileSystem[NSFileSystemFreeSize];
+    NSNumber *totalBytes = fileSystem[NSFileSystemSize];
+    self.storageValue.text = freeBytes && totalBytes
+        ? [NSString stringWithFormat:NCLRL(@"%@ 可用，共 %@"),
+           [sizes stringFromByteCount:freeBytes.longLongValue],
+           [sizes stringFromByteCount:totalBytes.longLongValue]]
+        : NCLRL(@"无法读取");
+
+    NSString *thermal;
+    switch (NSProcessInfo.processInfo.thermalState) {
+        case NSProcessInfoThermalStateNominal: thermal = NCLRL(@"温度正常"); break;
+        case NSProcessInfoThermalStateFair: thermal = NCLRL(@"偏热"); break;
+        case NSProcessInfoThermalStateSerious: thermal = NCLRL(@"过热，性能受限"); break;
+        case NSProcessInfoThermalStateCritical: thermal = NCLRL(@"临界，系统会降频"); break;
+        default: thermal = NCLRL(@"未知"); break;
+    }
+    self.thermalValue.text = NSProcessInfo.processInfo.isLowPowerModeEnabled
+        ? [NSString stringWithFormat:@"%@ · %@", thermal, NCLRL(@"低电量模式")] : thermal;
+
+    NCLRVersion *selected = NCLRStore.shared.selected;
+    NSString *controller = [NCLRActiveTouchController() isEqualToString:@"touchpad"]
+        ? NCLRL(@"触控板") : @"keypad";
+    BOOL prepared = [NSFileManager.defaultManager fileExistsAtPath:
+        [NCLRPreparedResourcesDirectory() stringByAppendingPathComponent:@"horizon-resources.json"]];
+    self.gameValue.text = [NSString stringWithFormat:@"%@ · %@ · %@",
+        selected.name ?: @"26.3", controller,
+        prepared ? NCLRL(@"资源已准备") : NCLRL(@"资源未准备")];
+
+    NSDictionary *logAttributes = [[NSFileManager defaultManager]
+        attributesOfItemAtPath:NCLRStartupLogPath() error:nil];
+    unsigned long long logBytes = [logAttributes[NSFileSize] unsignedLongLongValue];
+    self.logValue.text = logBytes > 0
+        ? [NSString stringWithFormat:NCLRL(@"%@，崩溃分析可读取"),
+           [sizes stringFromByteCount:(long long)logBytes]]
+        : NCLRL(@"尚无启动日志");
+}
+@end
+
 #pragma mark - Modrinth catalogue
 
 // Resource packs and shaders come from Modrinth's documented JSON API
@@ -6247,15 +6804,20 @@ static NSString *NCLRModrinthCount(long long value) {
                 return;
             }
             strong.statusLabel.text = [NSString stringWithFormat:NCLRL(@"正在下载 %@…"), fileName];
+            NSString *queueItem = [[NCLRDownloadQueue shared] beginItemWithTitle:entry.title
+                                                                          detail:fileName];
             [[NCLRModrinthSession shared] downloadURL:fileURL
                 directory:[strong directoryPath]
                  fileName:fileName
                    sha512:sha512
                  progress:^(double fraction) {
+                     [[NCLRDownloadQueue shared] updateItem:queueItem progress:fraction detail:fileName];
                      strong.statusLabel.text = [NSString stringWithFormat:
                          NCLRL(@"正在下载 %@… %d%%"), fileName, (int)(fraction * 100.0)];
                  }
                completion:^(NSString *savedPath, NSError *failure) {
+                     [[NCLRDownloadQueue shared] finishItem:queueItem
+                                                      error:failure.localizedDescription];
                      NCLRModrinthBrowserController *finish = weakSelf;
                      if (!finish) return;
                      finish.downloading[projectId] = @NO;
@@ -7912,6 +8474,686 @@ static NSString *NCLRSignalDescription(int number) {
 }
 @end
 
+#pragma mark - Control layout profiles
+
+/// Several saved touch layouts instead of one. The engine only reads
+/// `Documents/touchpad.json`, so a profile is a snapshot of that file: switching
+/// saves the current layout and copies the chosen one into place. Nothing here
+/// touches the engine's file format, and a failed switch leaves the previous
+/// layout untouched.
+static NSString *const NCLRControlProfilesChangedNotification = @"NCLRControlProfilesChanged";
+static NSString *const NCLROnboardingCompletedKey = @"NCLROnboardingCompleted";
+
+static NSString *NCLRControlProfileDirectory(void) {
+    return [NCLRDocuments() stringByAppendingPathComponent:@"touchpad-profiles"];
+}
+
+static NSString *NCLRControlProfileIndexPath(void) {
+    return [NCLRDocuments() stringByAppendingPathComponent:@"touchpad-profiles.json"];
+}
+
+@interface NCLRControlProfileStore : NSObject
++ (instancetype)shared;
+@property (nonatomic, copy, readonly) NSString *activeIdentifier;
+@property (nonatomic, copy, readonly) NSArray<NSDictionary *> *profiles;
+- (void)reload;
+- (NSString *)activeName;
+- (BOOL)createProfileNamed:(NSString *)name error:(NSError **)error;
+- (BOOL)duplicateProfile:(NSString *)identifier error:(NSError **)error;
+- (BOOL)renameProfile:(NSString *)identifier name:(NSString *)name error:(NSError **)error;
+- (BOOL)activateProfile:(NSString *)identifier error:(NSError **)error;
+- (BOOL)deleteProfile:(NSString *)identifier error:(NSError **)error;
+@end
+
+@interface NCLRControlProfileStore ()
+- (NSString *)pathForIdentifier:(NSString *)identifier;
+- (void)persist;
+- (void)notify;
+- (void)seedDefaultProfile;
+- (BOOL)snapshotActiveLayout:(NSError **)error;
+@end
+
+@implementation NCLRControlProfileStore {
+    NSMutableArray<NSDictionary *> *_entries;
+    NSString *_activeIdentifier;
+}
+
++ (instancetype)shared {
+    static NCLRControlProfileStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ store = [[NCLRControlProfileStore alloc] init]; });
+    return store;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    _entries = [NSMutableArray array];
+    [self reload];
+    return self;
+}
+
+- (NSString *)activeIdentifier {
+    return _activeIdentifier;
+}
+
+- (NSArray<NSDictionary *> *)profiles {
+    return [_entries copy];
+}
+
+- (NSString *)activeName {
+    for (NSDictionary *entry in _entries) {
+        if ([entry[@"id"] isEqualToString:_activeIdentifier]) return entry[@"name"];
+    }
+    return _entries.firstObject[@"name"] ?: NCLRL(@"默认布局");
+}
+
+- (NSString *)pathForIdentifier:(NSString *)identifier {
+    return [NCLRControlProfileDirectory() stringByAppendingPathComponent:
+        [identifier stringByAppendingPathExtension:@"json"]];
+}
+
+- (void)persist {
+    NSDictionary *json = @{
+        @"active": _activeIdentifier ?: @"",
+        @"profiles": _entries,
+    };
+    NSData *data = [NSJSONSerialization dataWithJSONObject:json
+        options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil];
+    if (data) [data writeToFile:NCLRControlProfileIndexPath() atomically:YES];
+}
+
+- (void)notify {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSNotificationCenter.defaultCenter postNotificationName:NCLRControlProfilesChangedNotification
+                                                          object:nil];
+    });
+}
+
+- (void)reload {
+    [_entries removeAllObjects];
+    _activeIdentifier = nil;
+    NSData *data = [NSData dataWithContentsOfFile:NCLRControlProfileIndexPath()];
+    id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if ([json isKindOfClass:NSDictionary.class]) {
+        id saved = ((NSDictionary *)json)[@"profiles"];
+        NSMutableSet<NSString *> *seen = [NSMutableSet set];
+        for (id value in ([saved isKindOfClass:NSArray.class] ? saved : @[])) {
+            if (![value isKindOfClass:NSDictionary.class]) continue;
+            NSString *identifier = NCLRString(((NSDictionary *)value)[@"id"]);
+            if (![[NSUUID alloc] initWithUUIDString:identifier ?: @""] || [seen containsObject:identifier]) continue;
+            NSString *name = NCLRString(((NSDictionary *)value)[@"name"]);
+            [seen addObject:identifier];
+            [_entries addObject:@{
+                @"id": identifier,
+                @"name": name.length > 0 ? name : NCLRL(@"未命名布局"),
+                @"created": @([((NSDictionary *)value)[@"created"] doubleValue]),
+            }];
+        }
+        NSString *active = NCLRString(((NSDictionary *)json)[@"active"]);
+        if ([seen containsObject:active ?: @""]) _activeIdentifier = active;
+    }
+    if (_entries.count == 0) {
+        [self seedDefaultProfile];
+    }
+    if (_activeIdentifier.length == 0) {
+        _activeIdentifier = _entries.firstObject[@"id"];
+        [self persist];
+    }
+}
+
+/// First run: the layout the user already had becomes the default profile.
+- (void)seedDefaultProfile {
+    NSString *identifier = NSUUID.UUID.UUIDString;
+    NSFileManager *files = NSFileManager.defaultManager;
+    [files createDirectoryAtPath:NCLRControlProfileDirectory() withIntermediateDirectories:YES
+                      attributes:nil error:nil];
+    NSData *current = [NSData dataWithContentsOfFile:NCLRTouchpadPath()];
+    if (current) [current writeToFile:[self pathForIdentifier:identifier] atomically:YES];
+    [_entries addObject:@{
+        @"id": identifier,
+        @"name": NCLRL(@"默认布局"),
+        @"created": @(NSDate.date.timeIntervalSince1970),
+    }];
+    _activeIdentifier = identifier;
+    [self persist];
+}
+
+/// Stores the layout the engine currently uses under the active profile, so an
+/// edit made in the touch page is kept before another layout takes its place.
+- (BOOL)snapshotActiveLayout:(NSError **)error {
+    if (_activeIdentifier.length == 0) return YES;
+    NSFileManager *files = NSFileManager.defaultManager;
+    if (![files createDirectoryAtPath:NCLRControlProfileDirectory() withIntermediateDirectories:YES
+                           attributes:nil error:error]) return NO;
+    NSData *current = [NSData dataWithContentsOfFile:NCLRTouchpadPath()];
+    if (!current) {
+        NCLRTouchpadProfile *profile = NCLRReadTouchpadProfile();
+        return [profile saveWithError:error];
+    }
+    return [current writeToFile:[self pathForIdentifier:_activeIdentifier] atomically:YES];
+}
+
+- (BOOL)createProfileNamed:(NSString *)name error:(NSError **)error {
+    if (![self snapshotActiveLayout:error]) return NO;
+    NSString *identifier = NSUUID.UUID.UUIDString;
+    NSData *current = [NSData dataWithContentsOfFile:NCLRTouchpadPath()];
+    if (current) [current writeToFile:[self pathForIdentifier:identifier] atomically:YES];
+    NSString *trimmed = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    [_entries addObject:@{
+        @"id": identifier,
+        @"name": trimmed.length > 0 ? trimmed : [NSString stringWithFormat:NCLRL(@"布局 %lu"),
+            (unsigned long)(_entries.count + 1)],
+        @"created": @(NSDate.date.timeIntervalSince1970),
+    }];
+    [self persist];
+    [self notify];
+    return YES;
+}
+
+- (BOOL)duplicateProfile:(NSString *)identifier error:(NSError **)error {
+    NSDictionary *source = nil;
+    for (NSDictionary *entry in _entries) {
+        if ([entry[@"id"] isEqualToString:identifier]) source = entry;
+    }
+    NSData *layout = [NSData dataWithContentsOfFile:[self pathForIdentifier:identifier]];
+    if (!source || !layout) {
+        if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:1
+            userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"找不到这个布局文件。")}];
+        return NO;
+    }
+    NSString *copiedIdentifier = NSUUID.UUID.UUIDString;
+    if (![layout writeToFile:[self pathForIdentifier:copiedIdentifier] atomically:YES]) {
+        if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:2
+            userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"无法写入新布局。")}];
+        return NO;
+    }
+    [_entries addObject:@{
+        @"id": copiedIdentifier,
+        @"name": [NSString stringWithFormat:NCLRL(@"%@ 副本"), source[@"name"]],
+        @"created": @(NSDate.date.timeIntervalSince1970),
+    }];
+    [self persist];
+    [self notify];
+    return YES;
+}
+
+- (BOOL)renameProfile:(NSString *)identifier name:(NSString *)name error:(NSError **)error {
+    NSString *trimmed = [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (trimmed.length == 0) {
+        if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:3
+            userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"名称不能为空。")}];
+        return NO;
+    }
+    for (NSUInteger index = 0; index < _entries.count; index++) {
+        if (![_entries[index][@"id"] isEqualToString:identifier]) continue;
+        _entries[index] = @{@"id": identifier, @"name": trimmed,
+                            @"created": _entries[index][@"created"] ?: @0};
+        [self persist];
+        [self notify];
+        return YES;
+    }
+    if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:4
+        userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"找不到这个布局。")}];
+    return NO;
+}
+
+- (BOOL)activateProfile:(NSString *)identifier error:(NSError **)error {
+    if ([identifier isEqualToString:_activeIdentifier]) return YES;
+    NSString *path = [self pathForIdentifier:identifier];
+    NSData *layout = [NSData dataWithContentsOfFile:path];
+    if (!layout) {
+        if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:5
+            userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"这个布局的文件已丢失。")}];
+        return NO;
+    }
+    // Keep the layout in use before replacing it; a failure to save must not
+    // silently discard the player's edits.
+    if (![self snapshotActiveLayout:error]) return NO;
+    if (![layout writeToFile:NCLRTouchpadPath() options:NSDataWritingAtomic error:error]) return NO;
+    _activeIdentifier = identifier;
+    [self persist];
+    NCLRLog(@"control profiles: activated %@", identifier);
+    [self notify];
+    return YES;
+}
+
+- (BOOL)deleteProfile:(NSString *)identifier error:(NSError **)error {
+    if ([identifier isEqualToString:_activeIdentifier]) {
+        if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:6
+            userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"正在使用的布局不能删除，请先启用其他布局。")}];
+        return NO;
+    }
+    NSInteger index = NSNotFound;
+    for (NSUInteger i = 0; i < _entries.count; i++) {
+        if ([_entries[i][@"id"] isEqualToString:identifier]) index = (NSInteger)i;
+    }
+    if (index == NSNotFound) {
+        if (error) *error = [NSError errorWithDomain:@"NCLRControlProfile" code:7
+            userInfo:@{NSLocalizedDescriptionKey: NCLRL(@"找不到这个布局。")}];
+        return NO;
+    }
+    [NSFileManager.defaultManager removeItemAtPath:[self pathForIdentifier:identifier] error:nil];
+    [_entries removeObjectAtIndex:(NSUInteger)index];
+    [self persist];
+    [self notify];
+    return YES;
+}
+@end
+
+@interface NCLRControlProfilesController ()
+- (void)showProfileError:(NSError *)error;
+- (void)promptForName:(NSString *)title initial:(NSString *)initial
+           completion:(void (^)(NSString *name))completion;
+@end
+
+@implementation NCLRControlProfilesController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    [self setupPage];
+    UILabel *title = [self label:NCLRL(@"布局配置") size:28.0 weight:UIFontWeightBold
+                           color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
+    title.accessibilityTraits |= UIAccessibilityTraitHeader;
+    [self.stack addArrangedSubview:title];
+    [self.stack addArrangedSubview:[self label:
+        NCLRL(@"每个配置保存一份完整的触控布局。切换配置时会先保存当前布局，再载入选中的一份；加载失败时当前布局保持不变。")
+                                            size:11.0 weight:UIFontWeightRegular
+                                           color:NCLRColor(0.62, 0.62, 0.62, 1.0)]];
+
+    UIButton *create = [self button:NCLRL(@"新建配置") action:@selector(createTapped) primary:YES];
+    UIButton *close = [self button:NCLRL(@"关闭") action:@selector(closeTapped) primary:NO];
+    UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[create, close]];
+    actions.axis = UILayoutConstraintAxisHorizontal;
+    actions.spacing = 10.0;
+    actions.distribution = UIStackViewDistributionFillEqually;
+    [self.stack addArrangedSubview:actions];
+
+    self.rows = [[UIStackView alloc] init];
+    self.rows.axis = UILayoutConstraintAxisVertical;
+    self.rows.spacing = 10.0;
+    [self.stack addArrangedSubview:self.rows];
+
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(reloadRows)
+                                               name:NCLRControlProfilesChangedNotification object:nil];
+    [self reloadRows];
+}
+
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)showProfileError:(NSError *)error {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:NCLRL(@"布局配置")
+        message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)promptForName:(NSString *)title initial:(NSString *)initial completion:(void (^)(NSString *name))completion {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:nil
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.text = initial;
+        field.placeholder = NCLRL(@"布局名称");
+        field.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"保存") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) { completion(alert.textFields.firstObject.text); }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)createTapped {
+    NCLRControlProfileStore *store = NCLRControlProfileStore.shared;
+    [self promptForName:NCLRL(@"新建配置") initial:@"" completion:^(NSString *name) {
+        NSError *error = nil;
+        if (![store createProfileNamed:name error:&error]) [self showProfileError:error];
+    }];
+}
+
+- (void)reloadRows {
+    for (UIView *view in self.rows.arrangedSubviews) {
+        [self.rows removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    NCLRControlProfileStore *store = NCLRControlProfileStore.shared;
+    NSArray<NSDictionary *> *profiles = store.profiles;
+    NSDateFormatter *format = [[NSDateFormatter alloc] init];
+    format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    format.dateFormat = @"yyyy-MM-dd";
+    for (NSUInteger index = 0; index < profiles.count; index++) {
+        NSDictionary *entry = profiles[index];
+        BOOL active = [entry[@"id"] isEqualToString:store.activeIdentifier];
+        UIView *card = [self card];
+        UILabel *name = [self label:entry[@"name"] size:14.0 weight:UIFontWeightSemibold
+                              color:NCLRColor(0.96, 0.96, 0.96, 1.0)];
+        NSTimeInterval created = [entry[@"created"] doubleValue];
+        NSString *detailText = active ? NCLRL(@"正在使用") : NCLRL(@"已保存");
+        if (created > 0) {
+            detailText = [NSString stringWithFormat:@"%@ · %@", detailText,
+                [format stringFromDate:[NSDate dateWithTimeIntervalSince1970:created]]];
+        }
+        UILabel *detail = [self label:detailText size:11.0 weight:UIFontWeightRegular
+                                color:active ? NCLRAccent() : NCLRColor(0.62, 0.62, 0.62, 1.0)];
+        UIButton *manage = [self button:NCLRL(@"管理") action:@selector(profileActionTapped:) primary:NO];
+        manage.tag = (NSInteger)index;
+        manage.accessibilityLabel = [NSString stringWithFormat:NCLRL(@"管理 %@"), entry[@"name"]];
+        UIStackView *labels = [[UIStackView alloc] initWithArrangedSubviews:@[name, detail]];
+        labels.axis = UILayoutConstraintAxisVertical;
+        labels.spacing = 4.0;
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[labels, manage]];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.spacing = 12.0;
+        row.alignment = UIStackViewAlignmentCenter;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [manage.widthAnchor constraintGreaterThanOrEqualToConstant:84.0].active = YES;
+        [card addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[
+            [row.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:14.0],
+            [row.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-14.0],
+            [row.topAnchor constraintEqualToAnchor:card.topAnchor constant:10.0],
+            [row.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-10.0],
+        ]];
+        [self.rows addArrangedSubview:card];
+    }
+}
+
+- (void)profileActionTapped:(UIButton *)sender {
+    NCLRControlProfileStore *store = NCLRControlProfileStore.shared;
+    NSArray<NSDictionary *> *profiles = store.profiles;
+    if (sender.tag < 0 || sender.tag >= (NSInteger)profiles.count) return;
+    NSDictionary *entry = profiles[sender.tag];
+    NSString *identifier = entry[@"id"];
+    BOOL active = [identifier isEqualToString:store.activeIdentifier];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:entry[@"name"]
+        message:active ? NCLRL(@"这个配置正在使用。") : nil
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    if (!active) {
+        [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"启用") style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction *action) {
+                NSError *error = nil;
+                if (![store activateProfile:identifier error:&error]) [weakSelf showProfileError:error];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"重命名") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) {
+            [weakSelf promptForName:NCLRL(@"重命名配置") initial:entry[@"name"] completion:^(NSString *name) {
+                NSError *error = nil;
+                if (![store renameProfile:identifier name:name error:&error]) [weakSelf showProfileError:error];
+            }];
+        }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"复制") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) {
+            NSError *error = nil;
+            if (![store duplicateProfile:identifier error:&error]) [weakSelf showProfileError:error];
+        }]];
+    if (!active) {
+        [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"删除") style:UIAlertActionStyleDestructive
+            handler:^(UIAlertAction *action) {
+                UIAlertController *confirm = [UIAlertController
+                    alertControllerWithTitle:NCLRL(@"删除这个配置？")
+                                     message:[NSString stringWithFormat:NCLRL(@"%@ 的布局文件将被删除，无法恢复。"), entry[@"name"]]
+                              preferredStyle:UIAlertControllerStyleAlert];
+                [confirm addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+                [confirm addAction:[UIAlertAction actionWithTitle:NCLRL(@"删除") style:UIAlertActionStyleDestructive
+                    handler:^(UIAlertAction *confirmed) {
+                        NSError *error = nil;
+                        if (![store deleteProfile:identifier error:&error]) [weakSelf showProfileError:error];
+                    }]];
+                [weakSelf presentViewController:confirm animated:YES completion:nil];
+            }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = sender;
+    sheet.popoverPresentationController.sourceRect = sender.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+@end
+
+#pragma mark - Onboarding
+
+/// First launch only: three steps that end with a working setup instead of an
+/// empty launcher. It writes only preferences the pages already own (the
+/// controller choice and the prepared resources), so skipping it changes
+/// nothing.
+@interface NCLROnboardingController : UIViewController
+@property (nonatomic, copy) void (^onFinish)(void);
+@end
+
+@interface NCLROnboardingController ()
+- (void)renderStep;
+- (void)primaryTapped;
+- (void)backTapped;
+- (void)prepareTapped;
+- (void)controllerChanged:(UISegmentedControl *)sender;
+- (void)finish;
+@end
+
+@implementation NCLROnboardingController {
+    NSInteger _step;
+    UIView *_content;
+    UILabel *_stepLabel;
+    UIButton *_primary;
+    UIButton *_back;
+    UIButton *_prepareButton;
+    UISegmentedControl *_controllerControl;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = NCLRCanvas();
+    self.view.accessibilityIdentifier = @"ktan.onboarding";
+
+    UIImage *mark = [UIImage imageNamed:@"BrandIcon"];
+    UIImageView *icon = [[UIImageView alloc] initWithImage:mark];
+    icon.contentMode = UIViewContentModeScaleAspectFit;
+    icon.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:icon];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = @"Ktan Launcher";
+    title.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBold];
+    title.textColor = NCLRColor(1.0, 1.0, 1.0, 1.0);
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:title];
+
+    _stepLabel = [[UILabel alloc] init];
+    _stepLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+    _stepLabel.textColor = NCLRAccent();
+    _stepLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_stepLabel];
+
+    UIButton *skip = [UIButton buttonWithType:UIButtonTypeSystem];
+    [skip setTitle:NCLRL(@"跳过") forState:UIControlStateNormal];
+    skip.accessibilityLabel = NCLRL(@"跳过首次启动引导");
+    skip.translatesAutoresizingMaskIntoConstraints = NO;
+    [skip addTarget:self action:@selector(finish) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:skip];
+
+    _content = [[UIView alloc] init];
+    _content.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_content];
+
+    _back = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_back setTitle:NCLRL(@"上一步") forState:UIControlStateNormal];
+    _back.translatesAutoresizingMaskIntoConstraints = NO;
+    [_back addTarget:self action:@selector(backTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_back];
+
+    _primary = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_primary setTitle:NCLRL(@"继续") forState:UIControlStateNormal];
+    _primary.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    [_primary setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor
+                   forState:UIControlStateNormal];
+    _primary.backgroundColor = NCLRAccent();
+    _primary.layer.cornerRadius = 10.0;
+    _primary.translatesAutoresizingMaskIntoConstraints = NO;
+    [_primary addTarget:self action:@selector(primaryTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:_primary];
+
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [icon.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:28.0],
+        [icon.topAnchor constraintEqualToAnchor:safe.topAnchor constant:28.0],
+        [icon.widthAnchor constraintEqualToConstant:56.0],
+        [icon.heightAnchor constraintEqualToConstant:56.0],
+        [title.leadingAnchor constraintEqualToAnchor:icon.trailingAnchor constant:14.0],
+        [title.centerYAnchor constraintEqualToAnchor:icon.centerYAnchor],
+        [title.trailingAnchor constraintLessThanOrEqualToAnchor:skip.leadingAnchor constant:-12.0],
+        [skip.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-24.0],
+        [skip.centerYAnchor constraintEqualToAnchor:icon.centerYAnchor],
+        [_stepLabel.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:28.0],
+        [_stepLabel.topAnchor constraintEqualToAnchor:icon.bottomAnchor constant:18.0],
+        [_content.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:28.0],
+        [_content.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-28.0],
+        [_content.topAnchor constraintEqualToAnchor:_stepLabel.bottomAnchor constant:12.0],
+        [_content.bottomAnchor constraintEqualToAnchor:_primary.topAnchor constant:-18.0],
+        [_back.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:28.0],
+        [_back.centerYAnchor constraintEqualToAnchor:_primary.centerYAnchor],
+        [_back.widthAnchor constraintGreaterThanOrEqualToConstant:84.0],
+        [_primary.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-28.0],
+        [_primary.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-24.0],
+        [_primary.leadingAnchor constraintEqualToAnchor:_back.trailingAnchor constant:12.0],
+        [_primary.heightAnchor constraintGreaterThanOrEqualToConstant:48.0],
+    ]];
+
+    [self renderStep];
+}
+
+- (UILabel *)text:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color {
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.textColor = color;
+    label.numberOfLines = 0;
+    return label;
+}
+
+- (void)renderStep {
+    for (UIView *view in _content.subviews) [view removeFromSuperview];
+    _prepareButton = nil;
+    _stepLabel.text = [NSString stringWithFormat:NCLRL(@"第 %ld 步，共 3 步"), (long)(_step + 1)];
+    _back.hidden = _step == 0;
+    [_primary setTitle:_step < 2 ? NCLRL(@"继续") : NCLRL(@"开始使用") forState:UIControlStateNormal];
+    NSMutableArray<UIView *> *views = [NSMutableArray array];
+    if (_step == 0) {
+        [views addObject:[self text:NCLRL(@"欢迎") size:24 weight:UIFontWeightBold
+                             color:NCLRColor(1.0, 1.0, 1.0, 1.0)]];
+        [views addObject:[self text:
+            NCLRL(@"Ktan Launcher 在 iOS 上运行 Minecraft Java 版。接下来两步会选定触控方式并检查游戏资源，之后随时可以在侧边栏修改。")
+                                 size:14 weight:UIFontWeightRegular
+                                color:NCLRColor(0.78, 0.78, 0.78, 1.0)]];
+        [views addObject:[self text:
+            NCLRL(@"· 账号、版本、模组和资源包都在侧边栏\n· 触控布局可以随时编辑，并保存为多个配置\n· 出问题时，下载队列、系统状态和崩溃分析都会给出具体信息")
+                                 size:13 weight:UIFontWeightRegular
+                                color:NCLRColor(0.66, 0.66, 0.66, 1.0)]];
+    } else if (_step == 1) {
+        [views addObject:[self text:NCLRL(@"选择触控方式") size:24 weight:UIFontWeightBold
+                             color:NCLRColor(1.0, 1.0, 1.0, 1.0)]];
+        [views addObject:[self text:
+            NCLRL(@"触控板适合手机和大多数玩家：摇杆或十字键移动，拖动右侧转动视角。keypad 适合已经习惯固定按键布局的玩家。之后可以在「触控」页切换。")
+                                 size:14 weight:UIFontWeightRegular
+                                color:NCLRColor(0.78, 0.78, 0.78, 1.0)]];
+        _controllerControl = [[UISegmentedControl alloc] initWithItems:@[NCLRL(@"触控板（推荐）"), @"keypad"]];
+        _controllerControl.selectedSegmentIndex = [NCLRActiveTouchController() isEqualToString:@"touchpad"] ? 0 : 1;
+        _controllerControl.accessibilityLabel = NCLRL(@"触控控制器");
+        [_controllerControl addTarget:self action:@selector(controllerChanged:)
+                     forControlEvents:UIControlEventValueChanged];
+        [_controllerControl.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+        [views addObject:_controllerControl];
+    } else {
+        [views addObject:[self text:NCLRL(@"准备开始") size:24 weight:UIFontWeightBold
+                             color:NCLRColor(1.0, 1.0, 1.0, 1.0)]];
+        NCLRVersion *selected = NCLRStore.shared.selected;
+        [views addObject:[self text:[NSString stringWithFormat:NCLRL(@"版本：%@（%@）"),
+            selected.name ?: @"Minecraft 26.3", selected.loader ?: @"Vanilla"]
+                                 size:14 weight:UIFontWeightRegular
+                                color:NCLRColor(0.78, 0.78, 0.78, 1.0)]];
+        BOOL prepared = [NSFileManager.defaultManager fileExistsAtPath:
+            [NCLRPreparedResourcesDirectory() stringByAppendingPathComponent:@"horizon-resources.json"]];
+        [views addObject:[self text:prepared
+            ? NCLRL(@"游戏资源已经准备好。")
+            : NCLRL(@"游戏资源还没有准备。现在准备需要下载数百 MB，保持应用在前台；也可以稍后从主页启动时准备。")
+                                 size:13 weight:UIFontWeightRegular
+                                color:prepared ? NCLRColor(0.66, 0.85, 0.68, 1.0)
+                                               : NCLRColor(0.85, 0.72, 0.45, 1.0)]];
+        if (!prepared) {
+            UIButton *prepare = [UIButton buttonWithType:UIButtonTypeSystem];
+            [prepare setTitle:NCLRL(@"现在准备资源") forState:UIControlStateNormal];
+            prepare.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+            prepare.backgroundColor = NCLRRaisedSurface();
+            prepare.layer.cornerRadius = 8.0;
+            prepare.translatesAutoresizingMaskIntoConstraints = NO;
+            [prepare.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+            [prepare addTarget:self action:@selector(prepareTapped) forControlEvents:UIControlEventTouchUpInside];
+            _prepareButton = prepare;
+            [views addObject:prepare];
+        }
+        [views addObject:[self text:
+            NCLRL(@"还没有账号时，可以在侧边栏的账号页登录微软账号或创建离线账号。")
+                                 size:12 weight:UIFontWeightRegular
+                                color:NCLRColor(0.58, 0.58, 0.58, 1.0)]];
+    }
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:views];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 14.0;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [_content addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [stack.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor],
+        [stack.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor],
+        [stack.topAnchor constraintEqualToAnchor:_content.topAnchor],
+    ]];
+}
+
+- (void)controllerChanged:(UISegmentedControl *)sender {
+    NSString *choice = sender.selectedSegmentIndex == 0 ? @"touchpad" : @"keypad";
+    [NSUserDefaults.standardUserDefaults setObject:choice forKey:NCLRTouchControllerPreference];
+}
+
+- (void)prepareTapped {
+    if (NCLRResourcePreparer.shared.preparing) return;
+    UIButton *button = _prepareButton;
+    if (!button) return;
+    button.enabled = NO;
+    [button setTitle:NCLRL(@"正在准备…") forState:UIControlStateNormal];
+    __weak UIButton *weakButton = button;
+    [NCLRResourcePreparer.shared prepareWithProgress:^(NSString *line) {
+        [weakButton setTitle:line forState:UIControlStateNormal];
+    } completion:^(NSString *error) {
+        [weakButton setTitle:error.length > 0 ? error : NCLRL(@"资源已准备好")
+                    forState:UIControlStateNormal];
+        weakButton.enabled = YES;
+    }];
+}
+
+- (void)primaryTapped {
+    if (_step < 2) {
+        _step++;
+        [self renderStep];
+        return;
+    }
+    [self finish];
+}
+
+- (void)backTapped {
+    if (_step == 0) return;
+    _step--;
+    [self renderStep];
+}
+
+- (void)finish {
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:NCLROnboardingCompletedKey];
+    void (^done)(void) = self.onFinish;
+    [self dismissViewControllerAnimated:!UIAccessibilityIsReduceMotionEnabled() completion:done];
+}
+@end
+
 @interface NCLRSettingsController : NCLRPageController
 @property (nonatomic, strong) UISlider *gyroSlider;
 @property (nonatomic, strong) UISwitch *gyroInvertXSwitch;
@@ -7925,6 +9167,9 @@ static NSString *NCLRSignalDescription(int number) {
 @property (nonatomic, strong) UILabel *downloadConcurrencyValue;
 @property (nonatomic, strong) UILabel *wasmMemoryValue;
 - (void)openCrashAnalyzer;
+- (void)openDownloadQueue;
+- (void)openSystemMonitor;
+- (void)replayOnboarding;
 @end
 
 @implementation NCLRSettingsController
@@ -8124,8 +9369,12 @@ static NSString *NCLRSignalDescription(int number) {
                                    color:NCLRColor(0.70, 0.70, 0.70, 1.0)];
     UIButton *analyze = [self button:NCLRL(@"崩溃分析") action:@selector(openCrashAnalyzer) primary:NO];
     analyze.accessibilityHint = NCLRL(@"查看最近一次运行的崩溃原因");
+    UIButton *queueButton = [self button:NCLRL(@"下载队列")
+                                   action:@selector(openDownloadQueue) primary:NO];
+    UIButton *monitorButton = [self button:NCLRL(@"系统状态")
+                                    action:@selector(openSystemMonitor) primary:NO];
     UIStackView *diagnosticsStack = [[UIStackView alloc] initWithArrangedSubviews:
-        @[diagnosticsTitle, diagnosticsText, analyze]];
+        @[diagnosticsTitle, diagnosticsText, analyze, queueButton, monitorButton]];
     diagnosticsStack.axis = UILayoutConstraintAxisVertical;
     diagnosticsStack.spacing = 8.0;
     diagnosticsStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -8137,6 +9386,10 @@ static NSString *NCLRSignalDescription(int number) {
         [diagnosticsStack.bottomAnchor constraintEqualToAnchor:diagnostics.bottomAnchor constant:-14.0],
     ]];
     [self.stack addArrangedSubview:diagnostics];
+
+    UIButton *replay = [self button:NCLRL(@"重新显示首次启动引导")
+                               action:@selector(replayOnboarding) primary:NO];
+    [self.stack addArrangedSubview:replay];
 
     UIView *about = [self card];
     UILabel *aboutTitle = [self eyebrow:NCLRL(@"关于")];
@@ -8168,6 +9421,28 @@ static NSString *NCLRSignalDescription(int number) {
     NCLRCrashAnalyzerController *analyzer = [NCLRCrashAnalyzerController new];
     analyzer.modalPresentationStyle = UIModalPresentationFullScreen;
     [self presentViewController:analyzer animated:YES completion:nil];
+}
+
+- (void)openDownloadQueue {
+    NCLRDownloadQueueController *queue = [NCLRDownloadQueueController new];
+    queue.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:queue animated:YES completion:nil];
+}
+
+- (void)openSystemMonitor {
+    NCLRSystemMonitorController *monitor = [NCLRSystemMonitorController new];
+    monitor.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:monitor animated:YES completion:nil];
+}
+
+- (void)replayOnboarding {
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:NCLROnboardingCompletedKey];
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:NCLRL(@"首次启动引导")
+                         message:NCLRL(@"下次启动应用时会重新显示三步引导。当前设置不会被修改。")
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (UIView *)gyroCard {
@@ -9793,6 +11068,9 @@ static NSString *NCLRSignalDescription(int number) {
 @property (nonatomic, strong) NSLayoutConstraint *previewHeightLimit;
 @property (nonatomic, strong) UIView *layoutPreview;
 @property (nonatomic, strong) UIStackView *touchpadOpacityOptions;
+@property (nonatomic, strong) UILabel *profileNameLabel;
+- (void)openControlProfiles;
+- (void)controlProfilesChanged;
 @end
 
 @implementation NCLRTouchPageController
@@ -9804,6 +11082,20 @@ static NSString *NCLRSignalDescription(int number) {
                            color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
     title.accessibilityTraits |= UIAccessibilityTraitHeader;
     [self.stack addArrangedSubview:title];
+
+    UILabel *profileTitle = [self label:NCLRL(@"布局配置") size:15.0 weight:UIFontWeightSemibold
+                                 color:NCLRColor(0.94, 0.94, 0.94, 1.0)];
+    self.profileNameLabel = [self label:[[NCLRControlProfileStore shared] activeName]
+                                     size:12.0 weight:UIFontWeightRegular
+                                    color:NCLRColor(0.64, 0.64, 0.64, 1.0)];
+    UIButton *manageProfiles = [self button:NCLRL(@"管理布局配置")
+                                    action:@selector(openControlProfiles) primary:NO];
+    [self.stack addArrangedSubview:[self touchCardWithContents:@[
+        profileTitle, self.profileNameLabel, manageProfiles
+    ]]];
+
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(controlProfilesChanged)
+                                               name:NCLRControlProfilesChangedNotification object:nil];
 
     self.controllerControl = [self selectorWithItems:@[NCLRL(@"touchpad（推荐）"), @"keypad"]
                                                label:NCLRL(@"触控控制器") action:@selector(controllerChanged:)];
@@ -9945,7 +11237,25 @@ static NSString *NCLRSignalDescription(int number) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    self.profileNameLabel.text = [[NCLRControlProfileStore shared] activeName];
     if (self.controllerName) [self updatePreview];
+}
+
+/// Another layout was activated while this page was covered. Reload the file
+/// instead of saving, so the previous layout cannot overwrite the new one.
+- (void)controlProfilesChanged {
+    self.profileNameLabel.text = [[NCLRControlProfileStore shared] activeName];
+    if (self.touchpad == nil) return;
+    self.touchpad = NCLRReadTouchpadProfile();
+    [self syncTouchpadOpacity];
+    [self syncTouchSensitivity];
+    [self updatePreview];
+}
+
+- (void)openControlProfiles {
+    NCLRControlProfilesController *profiles = [NCLRControlProfilesController new];
+    profiles.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:profiles animated:YES completion:nil];
 }
 
 - (void)viewDidLayoutSubviews {
@@ -11224,6 +12534,18 @@ static CIContext *NCLRTransitionCIContext(void) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.2 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
             [weakSelf retireBootSplash:YES];
+        });
+    }
+
+    if (![NSUserDefaults.standardUserDefaults boolForKey:NCLROnboardingCompletedKey]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.6 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            NCLRRootController *root = weakSelf;
+            if (!root || root.presentedViewController != nil || root.view.window == nil) return;
+            NCLROnboardingController *onboarding = [NCLROnboardingController new];
+            onboarding.modalPresentationStyle = UIModalPresentationFullScreen;
+            [root presentViewController:onboarding animated:YES completion:nil];
         });
     }
 }
