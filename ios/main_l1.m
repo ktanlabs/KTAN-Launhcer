@@ -5991,7 +5991,8 @@ static NSUInteger const NCLRDownloadQueueLimit = 40;
 }
 
 - (void)reloadRows {
-    for (UIView *view in self.rows.arrangedSubviews) {
+    // Removing while enumerating skips rows; iterate over a snapshot.
+    for (UIView *view in [self.rows.arrangedSubviews copy]) {
         [self.rows removeArrangedSubview:view];
         [view removeFromSuperview];
     }
@@ -6203,7 +6204,7 @@ static NSUInteger const NCLRDownloadQueueLimit = 40;
 typedef void (^NCLRModrinthProgressBlock)(double fraction);
 typedef void (^NCLRModrinthFinishBlock)(NSString *savedPath, NSError *error);
 
-static NSString *const NCLRModrinthUserAgent = @"KtanLauncher/1.8 (ktanlabs)";
+static NSString *const NCLRModrinthUserAgent = @"KtanLauncher/1.9 (ktanlabs)";
 static NSCache<NSString *, UIImage *> *NCLRModrinthIconCache(void);
 
 static NSError *NCLRModrinthError(NSString *message) {
@@ -8290,7 +8291,7 @@ static NSString *NCLRSignalDescription(int number) {
 }
 
 - (void)reloadAnalysis {
-    for (UIView *view in self.stack.arrangedSubviews) {
+    for (UIView *view in [self.stack.arrangedSubviews copy]) {
         [self.stack removeArrangedSubview:view];
         [view removeFromSuperview];
     }
@@ -8816,7 +8817,8 @@ static NSString *NCLRControlProfileIndexPath(void) {
 }
 
 - (void)reloadRows {
-    for (UIView *view in self.rows.arrangedSubviews) {
+    // Removing while enumerating skips rows; iterate over a snapshot.
+    for (UIView *view in [self.rows.arrangedSubviews copy]) {
         [self.rows removeArrangedSubview:view];
         [view removeFromSuperview];
     }
@@ -9035,7 +9037,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
 }
 
 - (void)renderStep {
-    for (UIView *view in _content.subviews) [view removeFromSuperview];
+    for (UIView *view in [_content.subviews copy]) [view removeFromSuperview];
     _prepareButton = nil;
     _stepLabel.text = [NSString stringWithFormat:NCLRL(@"第 %ld 步，共 3 步"), (long)(_step + 1)];
     _back.hidden = _step == 0;
