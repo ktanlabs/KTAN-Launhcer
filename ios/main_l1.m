@@ -8308,7 +8308,7 @@ static NSString *NCLRSignalDescription(int number) {
         NSUInteger cut = data.length - 512u * 1024u;
         NSData *newline = [@"\n" dataUsingEncoding:NSUTF8StringEncoding];
         NSRange found = [data rangeOfData:newline options:0
-                                  inRange:NSMakeRange(cut, data.length - cut)];
+                                  range:NSMakeRange(cut, data.length - cut)];
         if (found.location != NSNotFound) {
             data = [data subdataWithRange:NSMakeRange(found.location + 1,
                                                       data.length - found.location - 1)];
