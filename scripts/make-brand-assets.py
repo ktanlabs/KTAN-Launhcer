@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build the Ktan Launcher icon and in-app brand mark from the source logo.
 
-The source is `assets/brand/ktan-logo.jpg`: the mark on a pure black square.
+The source is `assets/brand/logo-pixel-2026.png`: the pixel-art mark on a pure
+black square (the 2026 replacement for the flat-gradient `ktan-logo.jpg`).
 App icons keep the black backdrop (iOS masks the corners); the in-app mark is
 keyed to transparency so it sits on any launcher surface.
 
@@ -18,7 +19,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "assets" / "brand" / "ktan-logo.jpg"
+SOURCE = ROOT / "assets" / "brand" / "logo-pixel-2026.png"
 ICON_DIR = ROOT / "ios" / "icons"
 MARK = ROOT / "assets" / "brand" / "ktan-mark.png"
 

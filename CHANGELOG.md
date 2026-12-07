@@ -8,6 +8,76 @@ applicable.
 Published by **Ktan Labs** · Modified build of the open-source NCLR project ·
 Powered by Horizon · Licence: LGPL-3.0.
 
+## [1.8.0] - 2026-12-07
+
+### Added
+- **Modrinth catalogue** for resource packs and shaders. The pack pages now
+  offer **Modrinth 目录**, which searches `api.modrinth.com/v2/search` with the
+  selected Minecraft version and the page's project type as facets, shows the
+  project icon, author, downloads and categories, and installs the newest
+  version tagged for that game version into `Documents/resourcepacks` or
+  `Documents/shaderpacks`. A project with no file for the selected version is
+  refused with the versions it does offer rather than installed with the wrong
+  pack format. Every request sends the User-Agent Modrinth requires, search is
+  debounced and cancellable, downloads show byte progress, only `https` download
+  URLs are accepted, and a file is moved into place only after its **sha512**
+  matches the hash the API publishes. Installed files are tracked in
+  `Documents/<directory>.modrinth.json`, so they can be listed as installed and
+  removed after a confirmation prompt. Nothing is scraped from HTML.
+- **File maintenance with a backup step.** The home page's repair entry now
+  opens quick scan / deep scan / rebuild instead of deleting the prepared
+  resource tree. Scans report file count, size, empty files, missing readiness
+  marker and (deep) broken metadata JSON. Rebuild moves the prepared tree to a
+  timestamped `backup-*` folder first; worlds, mods, shaders and resource packs
+  are outside that tree and are never touched.
+- **Crash analyzer.** Settings → 崩溃分析 reads `Documents/ktan-startup.log`
+  and explains the last run instead of only listing raw lines: the installed
+  build marker, every `FATAL signal` with its signal translated into words
+  (SIGSEGV, SIGABRT, …), the record time, uncaught exceptions, and the likely
+  cause with an action (memory pressure, unprepared resource tree, Metal
+  swapchain failure, host/LiveContainer stack limits, touch-overlay churn).
+  The last 40 log lines are shown in monospace and the whole report can be
+  copied for a bug report. It is local only: nothing is uploaded and the log is
+  never modified or deleted.
+- **New brand mark.** The 2026 pixel-art logo is wired into the icon pipeline
+  (`assets/brand/logo-pixel-2026.png`, `scripts/make-brand-assets.py`), so every
+  AppIcon size and the in-app mark are generated from it.
+
+### Fixed
+- **Touch bridge overlay lifecycle (dead touch screen class):** when a rebuild
+  needed a new overlay window (a changed window scene, LiveContainer/host
+  churn), the previous overlay was dropped from the property but stayed visible
+  above the game. A clear window with no recognizer still consumes hit-tests,
+  so every later tap went into an invisible window and the game ignored touch
+  while rendering normally. Replaced overlays are now hidden, made
+  non-interactive, detached from the scene and kept in a bounded list; `stop`
+  retires the current overlay as well.
+- **Repair no longer deletes without consent:** the old handler removed the
+  prepared tree immediately, and it built the path from the selected version
+  while the preparer always writes `Documents/horizon-client/26.3`, so on any
+  other version it either missed the tree or deleted the wrong folder. Launch,
+  the preparer and maintenance now share one constant for that path, and nothing
+  is deleted: a rebuild moves the tree to a timestamped backup first.
+
+### Changed
+- Build marker reads `launcher-v13`; the launcher version is `1.8.0`.
+
+### Verified in this environment
+- `scripts/check-launcher-source.sh` passes (Objective-C block/method structure
+  and the touchpad/touch-bridge asset checks).
+- The icon pipeline regenerates all nine icon sizes and the in-app mark.
+
+### Not verified in this environment
+- The IPA was **not** built (this machine has no macOS/Xcode or iOS SDK) and
+  nothing was installed or tested on a device.
+- The new Objective-C was **not** compiled; only the structural source check
+  above plus an Objective-C grammar parse were run (the parse reports the same
+  four pre-existing grammar-level errors before and after the change).
+- The crash analyzer was not opened on a device; its analysis was checked only
+  by reading the code.
+- Modrinth was verified at the API level (search and project-version responses
+  inspected) but the in-app flow was not exercised.
+
 ## [1.7.0] - 2026-12-06
 
 ### Fixed

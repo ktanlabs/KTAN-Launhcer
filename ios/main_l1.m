@@ -572,6 +572,14 @@ static NSString *NCLRDocuments(void) {
     return paths.firstObject ?: NSTemporaryDirectory();
 }
 
+/// The prepared resource tree. `NCLRResourcePreparer` only ever prepares this
+/// one game version, so launch, maintenance and the preparer all read it from
+/// here: a scan aimed at `selectedVersion.gameVersion` would look at a folder
+/// nothing writes.
+static NSString *NCLRPreparedResourcesDirectory(void) {
+    return [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client/26.3"];
+}
+
 /// A user-visible switch: dropping a file into Documents (Files app, no
 /// rebuild) flips a diagnostic or compatibility behaviour on one device.
 static BOOL NCLRFlagFile(NSString *name) {
@@ -791,7 +799,7 @@ static void NCLRInstallStartupDiagnostics(void) {
     NCLRInstallCrashHandlers();
     // Build marker: proves which build is installed (the touch-bridge test
     // builds print this; older builds do not).
-    NCLRLog(@"ktan build: launcher-v12 (registry browser, update check, repair)");
+    NCLRLog(@"ktan build: launcher-v13 (modrinth catalogue, backup-on-repair, overlay lifecycle)");
     NCLRLog(@"launch iOS %@ model %@", UIDevice.currentDevice.systemVersion,
             UIDevice.currentDevice.model);
     NCLRLogEnvironment();
@@ -1435,6 +1443,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
 /// game window: on iOS 17/18 even a window-level recognizer on the game window
 /// itself receives no touches.
 @property (nonatomic, strong) UIWindow *touchOverlayWindow;
+/// Overlays replaced by a new scene. An invisible clear window above the game
+/// still hit-tests, so they are detached instead of only being forgotten.
+@property (nonatomic, strong) NSMutableArray<UIWindow *> *retiredOverlays;
 + (instancetype)shared;
 - (void)start;
 - (void)stop;
@@ -1453,6 +1464,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
 - (void)ensureTouchBridge;
 - (void)ensureTouchBridgeOnWindow:(UIWindow *)window;
 - (void)removeTouchBridge;
+- (void)retireTouchOverlaysExcept:(UIWindow *)keep;
 - (void)setTouchOverlayEnabled:(BOOL)enabled;
 - (UIWindow *)keyWindowForPointer;
 @end
@@ -1469,6 +1481,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
     self = [super init];
     if (self) {
         _keysDown = [NSMutableSet set];
+        _retiredOverlays = [NSMutableArray array];
         _lastAbsolutePixel = CGPointMake(-1.0, -1.0);
     }
     return self;
@@ -1535,6 +1548,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     NCLRSystemPointerHidden = NO;
     [self removeTouchBridge];
+    [self retireTouchOverlaysExcept:nil];
     [self.pointerDot removeFromSuperview];
     self.pointerDot = nil;
     NCLRPointerLockWanted = NO;
@@ -1695,6 +1709,32 @@ static BOOL NCLRNeedsTouchBridge(void) {
     return view ?: window;
 }
 
+/// Takes a replaced overlay out of the scene. A clear window that stays above
+/// the game keeps receiving hit-tests even when nothing is drawn in it; with
+/// its recognizer removed it silently eats every tap, which looks exactly like
+/// "the game ignores touches". Scene churn (LiveContainer, host churn) used to
+/// leave one of these behind on every rebuild.
+- (void)retireTouchOverlaysExcept:(UIWindow *)keep {
+    UIWindow *old = self.touchOverlayWindow;
+    if (!old || old == keep) return;
+    old.hidden = YES;
+    old.userInteractionEnabled = NO;
+    old.rootViewController = nil;
+    if (@available(iOS 13.0, *)) {
+        old.windowScene = nil;
+    }
+    if (!self.retiredOverlays) self.retiredOverlays = [NSMutableArray array];
+    [self.retiredOverlays addObject:old];
+    // Keep the retired windows alive (a detached window would deallocate) but
+    // never let the bookkeeping grow without bound.
+    while (self.retiredOverlays.count > 4) {
+        [self.retiredOverlays removeObjectAtIndex:0];
+    }
+    self.touchOverlayWindow = keep;
+    NCLRLog(@"touch bridge: retired the replaced overlay (retired=%lu)",
+            (unsigned long)self.retiredOverlays.count);
+}
+
 - (void)removeTouchBridge {
     NCLRLog(@"touch bridge: removeTouchBridge called (forwarder=%@)", self.touchForwarder ? @"yes" : @"no");
     if (self.touchForwarder) {
@@ -1758,6 +1798,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
     if (!overlay || overlay.windowScene != window.windowScene) {
         NCLRLog(@"touch bridge: creating overlay window (existing=%@ sceneMatch=%d)",
                 overlay ? @"yes" : @"nil", overlay && overlay.windowScene == window.windowScene);
+        [self retireTouchOverlaysExcept:nil];
         overlay = [[UIWindow alloc] initWithWindowScene:window.windowScene];
         overlay.windowLevel = UIWindowLevelNormal + 1;
         overlay.backgroundColor = UIColor.clearColor;
@@ -4415,6 +4456,11 @@ static char NCLRUpdateURLKey;
 - (BOOL)isNewerVersion:(NSString *)remote than:(NSString *)local;
 - (void)openUpdateTapped;
 - (void)repairFilesTapped;
+- (NSString *)resourceTreePath;
+- (void)scanResourcesDeep:(BOOL)deep;
+- (void)confirmRebuildResources;
+- (void)rebuildResourcesAtPath:(NSString *)root;
+- (void)showMaintenanceReport:(NSString *)title message:(NSString *)message;
 @end
 
 @implementation NCLRHomeController
@@ -4579,7 +4625,7 @@ static char NCLRUpdateURLKey;
     }
     [self.stack addArrangedSubview:hero];
 
-    UIButton *repair = [self button:NCLRL(@"修复损坏的 Minecraft 文件") action:@selector(repairFilesTapped) primary:NO];
+    UIButton *repair = [self button:NCLRL(@"扫描与修复 Minecraft 文件") action:@selector(repairFilesTapped) primary:NO];
     [self.stack addArrangedSubview:repair];
 
     UIStackView *stats = [[UIStackView alloc] init];
@@ -4752,7 +4798,7 @@ static char NCLRUpdateURLKey;
         return;
     }
 
-    NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client/26.3"];
+    NSString *resources = NCLRPreparedResourcesDirectory();
     NSFileManager *files = NSFileManager.defaultManager;
     NSArray<NSString *> *required = @[@"horizon-resources.json", @"assets/minecraft/sounds.json", @"assets/minecraft/sounds"];
     for (NSString *relative in required) {
@@ -5019,14 +5065,134 @@ static char NCLRUpdateURLKey;
 }
 
 
+- (NSString *)resourceTreePath {
+    return NCLRPreparedResourcesDirectory();
+}
+
+/// Maintenance is scan-first. Rebuilding moves the prepared tree aside as a
+/// timestamped backup and only then re-runs resource preparation; worlds, mods,
+/// shaders and resource packs live outside that tree and are never touched.
 - (void)repairFilesTapped {
-    NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client/26.3"];
-    [[NSFileManager defaultManager] removeItemAtPath:resources error:nil];
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Repair"
-        message:@"Removed cached resource tree. Run Prepare again to rebuild from your downloaded files."
-        preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
-    [self presentViewController:a animated:YES completion:nil];
+    UIAlertController *sheet = [UIAlertController
+        alertControllerWithTitle:NCLRL(@"Minecraft 文件维护")
+                         message:NCLRL(@"检查已准备的资源。重建会先把当前资源移动到备份文件夹，世界、模组和资源包不受影响。")
+                  preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"快速扫描") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) { (void)action; [weakSelf scanResourcesDeep:NO]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"深度扫描") style:UIAlertActionStyleDefault
+        handler:^(UIAlertAction *action) { (void)action; [weakSelf scanResourcesDeep:YES]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"重建资源（保留备份）") style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction *action) { (void)action; [weakSelf confirmRebuildResources]; }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    // A popover presentation without an anchor throws on iPad.
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+        CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)scanResourcesDeep:(BOOL)deep {
+    NSString *root = [self resourceTreePath];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSFileManager *files = NSFileManager.defaultManager;
+        BOOL directory = NO;
+        BOOL exists = [files fileExistsAtPath:root isDirectory:&directory];
+        NSUInteger count = 0, empty = 0, badJSON = 0;
+        unsigned long long bytes = 0;
+        if (exists && directory) {
+            NSDirectoryEnumerator<NSString *> *walk = [files enumeratorAtPath:root];
+            for (NSString *relative in walk) {
+                NSString *path = [root stringByAppendingPathComponent:relative];
+                BOOL isDirectory = NO;
+                if (![files fileExistsAtPath:path isDirectory:&isDirectory] || isDirectory) continue;
+                count++;
+                NSDictionary *attributes = [files attributesOfItemAtPath:path error:nil];
+                unsigned long long size = [attributes[NSFileSize] unsignedLongLongValue];
+                bytes += size;
+                if (size == 0) empty++;
+                // Deep scans validate the metadata the engine parses (resource
+                // list, asset indexes, pack metadata). Bulk textures are only
+                // size-checked: reading every byte of a full resource tree on
+                // device would take minutes for no extra signal.
+                BOOL metadata = [relative isEqualToString:@"horizon-resources.json"] ||
+                    [relative containsString:@"assets/indexes"] ||
+                    [relative.pathExtension.lowercaseString isEqualToString:@"mcmeta"];
+                if (deep && metadata && size > 0 && size <= 64ULL * 1024ULL * 1024ULL) {
+                    NSData *data = [NSData dataWithContentsOfFile:path];
+                    if (data && ![NSJSONSerialization JSONObjectWithData:data options:0 error:nil]) {
+                        badJSON++;
+                    }
+                }
+            }
+        }
+        BOOL ready = [files fileExistsAtPath:[root stringByAppendingPathComponent:@"horizon-resources.json"]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!exists || !directory) {
+                [self showMaintenanceReport:NCLRL(@"未找到已准备的资源")
+                    message:[NSString stringWithFormat:NCLRL(@"%@ 不存在。运行一次资源准备即可重建。"), root]];
+                return;
+            }
+            NSMutableString *message = [NSMutableString stringWithFormat:
+                NCLRL(@"资源目录：%@\n文件：%lu 个 · %.1f MB"), root, (unsigned long)count,
+                (double)bytes / (1024.0 * 1024.0)];
+            [message appendFormat:NCLRL(@"\n空文件：%lu 个"), (unsigned long)empty];
+            if (deep) [message appendFormat:NCLRL(@"\n元数据损坏：%lu 个"), (unsigned long)badJSON];
+            [message appendFormat:NCLRL(@"\n准备标记：%@"), ready ? NCLRL(@"存在") : NCLRL(@"缺失")];
+            if (!ready || badJSON > 0) {
+                [message appendFormat:@"\n\n%@", NCLRL(@"建议重建资源：重建会先备份当前目录。")];
+            }
+            [self showMaintenanceReport:deep ? NCLRL(@"深度扫描结果") : NCLRL(@"快速扫描结果")
+                message:message];
+        });
+    });
+}
+
+- (void)confirmRebuildResources {
+    NSString *root = [self resourceTreePath];
+    UIAlertController *confirm = [UIAlertController
+        alertControllerWithTitle:NCLRL(@"重建资源？")
+                         message:[NSString stringWithFormat:
+                             NCLRL(@"%@ 将被移动到带时间戳的备份文件夹，然后从已下载的文件重新准备。"), root]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [confirm addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:NCLRL(@"重建") style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction *action) {
+            (void)action;
+            [weakSelf rebuildResourcesAtPath:root];
+        }]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
+
+- (void)rebuildResourcesAtPath:(NSString *)root {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSString *backup = nil;
+    if ([files fileExistsAtPath:root]) {
+        NSDateFormatter *format = [[NSDateFormatter alloc] init];
+        format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+        format.dateFormat = @"yyyyMMdd-HHmmss";
+        backup = [root stringByAppendingPathExtension:
+            [NSString stringWithFormat:@"backup-%@", [format stringFromDate:NSDate.date]]];
+        NSError *error = nil;
+        if (![files moveItemAtPath:root toPath:backup error:&error]) {
+            [self showMaintenanceReport:NCLRL(@"无法备份")
+                message:error.localizedDescription ?: NCLRL(@"没有删除任何文件。")];
+            return;
+        }
+    }
+    NCLRLog(@"maintenance: resources moved to backup %@", backup ?: @"(none)");
+    [self prepareResources];
+    [self showMaintenanceReport:NCLRL(@"已开始重建")
+        message:backup ? [NSString stringWithFormat:NCLRL(@"旧资源已备份到 %@。准备好之前请保持应用在前台。"), backup]
+                       : NCLRL(@"没有旧资源需要备份；资源准备已开始。")];
+}
+
+- (void)showMaintenanceReport:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 @end
 
@@ -5469,6 +5635,727 @@ static NSString *NCLRSHA256OfFile(NSString *path) {
     return s;
 }
 
+#pragma mark - Modrinth catalogue
+
+// Resource packs and shaders come from Modrinth's documented JSON API
+// (https://api.modrinth.com). Nothing here parses HTML: search, project
+// versions and files are read from `/v2/search` and `/v2/project/{id}/version`,
+// the required User-Agent is sent on every request, and a download is accepted
+// only when its sha512 matches the hash the API reports for that file.
+
+typedef void (^NCLRModrinthProgressBlock)(double fraction);
+typedef void (^NCLRModrinthFinishBlock)(NSString *savedPath, NSError *error);
+
+static NSString *const NCLRModrinthUserAgent = @"KtanLauncher/1.8 (ktanlabs)";
+static NSCache<NSString *, UIImage *> *NCLRModrinthIconCache(void);
+
+static NSError *NCLRModrinthError(NSString *message) {
+    return [NSError errorWithDomain:@"NCLRModrinth" code:1
+                           userInfo:@{NSLocalizedDescriptionKey: message ?: @"Modrinth error"}];
+}
+
+static NSString *NCLRSHA512OfFile(NSString *path) {
+    NSInputStream *stream = [NSInputStream inputStreamWithFileAtPath:path];
+    if (!stream) return nil;
+    [stream open];
+    CC_SHA512_CTX ctx;
+    CC_SHA512_Init(&ctx);
+    uint8_t buffer[65536];
+    NSInteger read;
+    while ((read = [stream read:buffer maxLength:sizeof(buffer)]) > 0) {
+        CC_SHA512_Update(&ctx, buffer, (CC_LONG)read);
+    }
+    [stream close];
+    if (read < 0) return nil;
+    unsigned char digest[CC_SHA512_DIGEST_LENGTH];
+    CC_SHA512_Final(digest, &ctx);
+    NSMutableString *hex = [NSMutableString stringWithCapacity:CC_SHA512_DIGEST_LENGTH * 2];
+    for (int i = 0; i < CC_SHA512_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", digest[i]];
+    return hex;
+}
+
+static NSString *NCLRModrinthCount(long long value) {
+    if (value >= 1000000) return [NSString stringWithFormat:@"%.1fM", (double)value / 1000000.0];
+    if (value >= 1000) return [NSString stringWithFormat:@"%.1fk", (double)value / 1000.0];
+    return [NSString stringWithFormat:@"%lld", value];
+}
+
+@interface NCLRModrinthEntry : NSObject
+@property (nonatomic, copy) NSString *projectId;
+@property (nonatomic, copy) NSString *slug;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy) NSString *summary;
+@property (nonatomic, copy) NSString *author;
+@property (nonatomic, copy) NSString *iconURL;
+@property (nonatomic, copy) NSString *projectType;
+@property (nonatomic, copy) NSArray<NSString *> *categories;
+@property (nonatomic, assign) long long downloads;
+@end
+
+@implementation NCLRModrinthEntry
+@end
+
+/// One cancellable, verifying download at a time per file. Progress and the
+/// result are delivered on the main queue; the file is assembled in the temp
+/// directory and only moved into place after its hash matches.
+@interface NCLRModrinthSession : NSObject <NSURLSessionDownloadDelegate>
+@property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSMutableDictionary *> *jobs;
++ (instancetype)shared;
+- (NSURLSessionDownloadTask *)downloadURL:(NSURL *)url
+                                directory:(NSString *)directory
+                                 fileName:(NSString *)fileName
+                                   sha512:(NSString *)sha512
+                                 progress:(NCLRModrinthProgressBlock)progress
+                               completion:(NCLRModrinthFinishBlock)completion;
+@end
+
+@implementation NCLRModrinthSession
++ (instancetype)shared {
+    static NCLRModrinthSession *session;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ session = [[NCLRModrinthSession alloc] init]; });
+    return session;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    _jobs = [NSMutableDictionary dictionary];
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    configuration.timeoutIntervalForRequest = 30.0;
+    configuration.timeoutIntervalForResource = 900.0;
+    NSOperationQueue *queue = [[NSOperationQueue alloc] init];
+    queue.maxConcurrentOperationCount = 1;
+    _session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:queue];
+    return self;
+}
+
+- (NSURLSessionDownloadTask *)downloadURL:(NSURL *)url
+                                directory:(NSString *)directory
+                                 fileName:(NSString *)fileName
+                                   sha512:(NSString *)sha512
+                                 progress:(NCLRModrinthProgressBlock)progress
+                               completion:(NCLRModrinthFinishBlock)completion {
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    [request setValue:NCLRModrinthUserAgent forHTTPHeaderField:@"User-Agent"];
+    NSURLSessionDownloadTask *task = [self.session downloadTaskWithRequest:request];
+    NSMutableDictionary *job = [NSMutableDictionary dictionary];
+    job[@"directory"] = directory ?: @"";
+    job[@"fileName"] = fileName ?: @"download.bin";
+    job[@"sha512"] = sha512 ?: @"";
+    job[@"temporary"] = @"";
+    if (progress) job[@"progress"] = [progress copy];
+    if (completion) job[@"completion"] = [completion copy];
+    // The delegate queue and the caller race on this table, so every access is
+    // serialised on the table itself.
+    @synchronized (self.jobs) {
+        self.jobs[@(task.taskIdentifier)] = job;
+    }
+    [task resume];
+    return task;
+}
+
+- (void)URLSession:(NSURLSession *)session
+              downloadTask:(NSURLSessionDownloadTask *)downloadTask
+              didWriteData:(int64_t)bytesWritten
+         totalBytesWritten:(int64_t)totalBytesWritten
+ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    (void)session; (void)bytesWritten;
+    NSMutableDictionary *job = nil;
+    @synchronized (self.jobs) {
+        job = self.jobs[@(downloadTask.taskIdentifier)];
+    }
+    if (!job) return;
+    double fraction = totalBytesExpectedToWrite > 0
+        ? (double)totalBytesWritten / (double)totalBytesExpectedToWrite : 0.0;
+    NCLRModrinthProgressBlock block = (NCLRModrinthProgressBlock)job[@"progress"];
+    if (!block) return;
+    dispatch_async(dispatch_get_main_queue(), ^{ block(fraction); });
+}
+
+- (void)URLSession:(NSURLSession *)session
+              downloadTask:(NSURLSessionDownloadTask *)downloadTask
+              didFinishDownloadingToURL:(NSURL *)location {
+    (void)session;
+    NSMutableDictionary *job = nil;
+    @synchronized (self.jobs) {
+        job = self.jobs[@(downloadTask.taskIdentifier)];
+    }
+    if (!job || !location) return;
+    // `location` is deleted when this method returns, so claim it now.
+    NSString *temporary = [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"modrinth-%@.part", [[NSUUID UUID] UUIDString]]];
+    NSError *error = nil;
+    if ([[NSFileManager defaultManager] moveItemAtURL:location
+                                               toURL:[NSURL fileURLWithPath:temporary]
+                                               error:&error]) {
+        job[@"temporary"] = temporary;
+    } else {
+        job[@"copyError"] = error ?: NCLRModrinthError(@"Could not stage the download.");
+    }
+}
+
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task
+    didCompleteWithError:(NSError *)error {
+    (void)session;
+    NSMutableDictionary *job = nil;
+    @synchronized (self.jobs) {
+        job = self.jobs[@(task.taskIdentifier)];
+        [self.jobs removeObjectForKey:@(task.taskIdentifier)];
+    }
+    if (!job) return;
+
+    NSError *failure = error ?: job[@"copyError"];
+    NSString *temporary = job[@"temporary"];
+    NSString *savedPath = nil;
+    if (!failure && temporary.length > 0) {
+        NSString *expected = job[@"sha512"];
+        if (expected.length > 0) {
+            NSString *actual = NCLRSHA512OfFile(temporary);
+            if (![actual isEqualToString:expected]) {
+                failure = NCLRModrinthError(@"The downloaded file does not match the published sha512 hash.");
+            }
+        }
+    }
+    if (!failure && temporary.length > 0) {
+        NSString *directory = job[@"directory"];
+        NSFileManager *files = NSFileManager.defaultManager;
+        [files createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *destination = [directory stringByAppendingPathComponent:job[@"fileName"]];
+        [files removeItemAtPath:destination error:nil];
+        NSError *moveError = nil;
+        if ([files moveItemAtPath:temporary toPath:destination error:&moveError]) {
+            savedPath = destination;
+        } else {
+            failure = moveError;
+        }
+    }
+    if (temporary.length > 0) [[NSFileManager defaultManager] removeItemAtPath:temporary error:nil];
+    NCLRModrinthFinishBlock completion = (NCLRModrinthFinishBlock)job[@"completion"];
+    if (completion) {
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(savedPath, failure); });
+    }
+}
+@end
+
+@interface NCLRModrinthBrowserController : UIViewController <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
+@property (nonatomic, copy) NSString *pageTitle;
+@property (nonatomic, copy) NSString *targetDirectory;
+@property (nonatomic, copy) NSString *projectType;
+@property (nonatomic, copy) NSString *gameVersion;
+@property (nonatomic, strong) UISearchBar *searchBar;
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) UIActivityIndicatorView *spinner;
+@property (nonatomic, strong) UILabel *statusLabel;
+@property (nonatomic, strong) NSArray<NCLRModrinthEntry *> *entries;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSNumber *> *downloading;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *installed;
+@property (nonatomic, strong) NSURLSessionDataTask *searchTask;
+@end
+
+@interface NCLRModrinthBrowserController ()
+- (NSString *)directoryPath;
+- (NSString *)manifestPath;
+- (void)closeTapped;
+- (NSString *)facetJSON;
+- (void)fetchProjects:(NSString *)query;
+- (void)runDebouncedSearch;
+- (void)actionTapped:(UIButton *)sender;
+- (void)installEntry:(NCLRModrinthEntry *)entry;
+- (void)removeEntry:(NCLRModrinthEntry *)entry;
+- (void)deleteEntry:(NCLRModrinthEntry *)entry;
+- (void)saveManifest;
+- (void)loadIcon:(NSString *)urlString;
+- (void)presentError:(NSString *)title message:(NSString *)message;
+@end
+
+@implementation NCLRModrinthBrowserController
+
+- (NSString *)directoryPath {
+    NSString *path = [NCLRDocuments() stringByAppendingPathComponent:self.targetDirectory ?: @"resourcepacks"];
+    NCLRCreateDirectory(path);
+    return path;
+}
+
+- (NSString *)manifestPath {
+    NSString *name = [NSString stringWithFormat:@"%@.modrinth.json", self.targetDirectory ?: @"resourcepacks"];
+    return [NCLRDocuments() stringByAppendingPathComponent:name];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = NCLRCanvas();
+    self.entries = @[];
+    self.downloading = [NSMutableDictionary dictionary];
+    self.installed = [NSMutableDictionary dictionary];
+    NSData *saved = [NSData dataWithContentsOfFile:[self manifestPath]];
+    if (saved) {
+        id json = [NSJSONSerialization JSONObjectWithData:saved options:0 error:nil];
+        if ([json isKindOfClass:NSDictionary.class]) self.installed = [json mutableCopy];
+    }
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = self.pageTitle ?: @"Modrinth";
+    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    title.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
+    title.adjustsFontForContentSizeCategory = YES;
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:title];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:NCLRL(@"关闭") forState:UIControlStateNormal];
+    close.accessibilityLabel = NCLRL(@"关闭 Modrinth 浏览器");
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:close];
+
+    self.searchBar = [[UISearchBar alloc] init];
+    self.searchBar.placeholder = self.gameVersion.length > 0
+        ? [NSString stringWithFormat:NCLRL(@"搜索 Modrinth（%@）"), self.gameVersion]
+        : NCLRL(@"搜索 Modrinth");
+    self.searchBar.delegate = self;
+    self.searchBar.searchBarStyle = UISearchBarStyleMinimal;
+    self.searchBar.accessibilityLabel = NCLRL(@"搜索 Modrinth");
+    self.searchBar.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.searchBar];
+
+    self.statusLabel = [[UILabel alloc] init];
+    self.statusLabel.text = NCLRL(@"正在加载 Modrinth…");
+    self.statusLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    self.statusLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    self.statusLabel.numberOfLines = 0;
+    self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.statusLabel];
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 88.0;
+    self.tableView.backgroundColor = UIColor.clearColor;
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.tableView];
+
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.spinner.color = NCLRAccent();
+    self.spinner.hidesWhenStopped = YES;
+    self.spinner.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.spinner];
+    [self.spinner startAnimating];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [close.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [close.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16.0],
+        [title.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16.0],
+        [title.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12.0],
+        [title.trailingAnchor constraintLessThanOrEqualToAnchor:close.leadingAnchor constant:-8.0],
+        [self.searchBar.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:8.0],
+        [self.searchBar.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-8.0],
+        [self.searchBar.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:8.0],
+        [self.statusLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16.0],
+        [self.statusLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16.0],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:self.searchBar.bottomAnchor constant:4.0],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:6.0],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.spinner.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.spinner.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
+    ]];
+
+    [self fetchProjects:@""];
+}
+
+- (void)closeTapped {
+    [self.searchTask cancel];
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (NSString *)facetJSON {
+    NSMutableArray *facets = [NSMutableArray array];
+    [facets addObject:@[[@"project_type:" stringByAppendingString:self.projectType ?: @"resourcepack"]]];
+    if (self.gameVersion.length > 0) {
+        [facets addObject:@[[@"versions:" stringByAppendingString:self.gameVersion]]];
+    }
+    NSData *data = [NSJSONSerialization dataWithJSONObject:facets options:0 error:nil];
+    return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"";
+}
+
+- (void)fetchProjects:(NSString *)query {
+    [self.searchTask cancel];
+    NSURLComponents *parts = [NSURLComponents componentsWithString:@"https://api.modrinth.com/v2/search"];
+    NSMutableArray<NSURLQueryItem *> *items = [NSMutableArray array];
+    [items addObject:[NSURLQueryItem queryItemWithName:@"limit" value:@"20"]];
+    [items addObject:[NSURLQueryItem queryItemWithName:@"index" value:@"downloads"]];
+    if (query.length > 0) {
+        [items addObject:[NSURLQueryItem queryItemWithName:@"query" value:query]];
+    }
+    [items addObject:[NSURLQueryItem queryItemWithName:@"facets" value:[self facetJSON]]];
+    parts.queryItems = items;
+    NSURL *url = parts.URL;
+    if (!url) {
+        [self.spinner stopAnimating];
+        self.statusLabel.text = NCLRL(@"无法构建 Modrinth 请求。");
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    [request setValue:NCLRModrinthUserAgent forHTTPHeaderField:@"User-Agent"];
+    [self.spinner startAnimating];
+    self.statusLabel.text = NCLRL(@"正在加载 Modrinth…");
+
+    __weak typeof(self) weakSelf = self;
+    self.searchTask = [[NSURLSession sharedSession] dataTaskWithRequest:request
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NCLRModrinthBrowserController *strong = weakSelf;
+            if (!strong) return;
+            [strong.spinner stopAnimating];
+            NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class]
+                ? ((NSHTTPURLResponse *)response).statusCode : 0;
+            if (error || !data) {
+                strong.statusLabel.text = error.localizedDescription ?: NCLRL(@"无法连接 Modrinth。");
+                return;
+            }
+            if (status == 429) {
+                strong.statusLabel.text = NCLRL(@"Modrinth 正在限流，请稍后再试。");
+                return;
+            }
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            NSArray *hits = [json isKindOfClass:NSDictionary.class] ? json[@"hits"] : nil;
+            if (![hits isKindOfClass:NSArray.class]) {
+                strong.statusLabel.text = [NSString stringWithFormat:NCLRL(@"Modrinth 返回了无法识别的响应（HTTP %ld）。"), (long)status];
+                return;
+            }
+            NSMutableArray<NCLRModrinthEntry *> *entries = [NSMutableArray array];
+            for (id value in hits) {
+                if (![value isKindOfClass:NSDictionary.class]) continue;
+                NSDictionary *hit = value;
+                NCLRModrinthEntry *entry = [NCLRModrinthEntry new];
+                entry.projectId = NCLRString(hit[@"project_id"]);
+                entry.slug = NCLRString(hit[@"slug"]);
+                entry.title = NCLRString(hit[@"title"]) ?: entry.slug;
+                entry.summary = NCLRString(hit[@"description"]) ?: @"";
+                entry.author = NCLRString(hit[@"author"]) ?: @"";
+                entry.iconURL = NCLRString(hit[@"icon_url"]);
+                entry.projectType = NCLRString(hit[@"project_type"]) ?: @"";
+                if ([hit[@"categories"] isKindOfClass:NSArray.class]) {
+                    // The response is remote data: keep only the strings that
+                    // are joined into a cell label later.
+                    NSMutableArray<NSString *> *categories = [NSMutableArray array];
+                    for (id category in (NSArray *)hit[@"categories"]) {
+                        NSString *name = NCLRString(category);
+                        if (name.length > 0) [categories addObject:name];
+                    }
+                    entry.categories = categories;
+                }
+                entry.downloads = [hit[@"downloads"] longLongValue];
+                if (entry.projectId.length == 0) continue;
+                [entries addObject:entry];
+            }
+            strong.entries = entries;
+            [strong.tableView reloadData];
+            strong.statusLabel.text = entries.count > 0
+                ? [NSString stringWithFormat:NCLRL(@"%lu 个结果 · 按下载量排序"), (unsigned long)entries.count]
+                : NCLRL(@"没有匹配的项目。");
+        });
+    }];
+    [self.searchTask resume];
+}
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    (void)searchBar;
+    // Typing should not spend one request per keystroke: Modrinth rate-limits
+    // per client and the search is server-side anyway.
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(runDebouncedSearch) object:nil];
+    [self performSelector:@selector(runDebouncedSearch) withObject:nil afterDelay:0.45];
+}
+
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar {
+    [searchBar resignFirstResponder];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(runDebouncedSearch) object:nil];
+    [self runDebouncedSearch];
+}
+
+- (void)runDebouncedSearch {
+    [self fetchProjects:[self.searchBar.text stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @""];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    (void)tableView; (void)section;
+    return self.entries.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"modrinth"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"modrinth"];
+    if (indexPath.row >= (NSInteger)self.entries.count) return cell;
+    NCLRModrinthEntry *entry = self.entries[indexPath.row];
+    BOOL installed = self.installed[entry.projectId].length > 0;
+    BOOL busy = self.downloading[entry.projectId].boolValue;
+    cell.textLabel.text = entry.title;
+    cell.textLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    cell.textLabel.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@ · %@ %@\n%@",
+        entry.author.length > 0 ? entry.author : @"—",
+        NCLRModrinthCount(entry.downloads), NCLRL(@"次下载"),
+        entry.categories.count > 0 ? [entry.categories componentsJoinedByString:@", "] : @"",
+        entry.summary];
+    cell.detailTextLabel.numberOfLines = 3;
+    cell.detailTextLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    cell.backgroundColor = UIColor.clearColor;
+    cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@, %@", entry.title, entry.summary,
+        installed ? NCLRL(@"已安装") : NCLRL(@"未安装")];
+
+    NSString *icon = entry.iconURL;
+    UIImage *cached = icon.length > 0 ? [NCLRModrinthIconCache() objectForKey:icon] : nil;
+    cell.imageView.image = cached ?: [UIImage systemImageNamed:@"square.grid.2x2"];
+    cell.imageView.tintColor = [UIColor colorWithWhite:0.6 alpha:1];
+    if (icon.length > 0 && !cached) {
+        [self loadIcon:icon];
+    }
+
+    UIButton *action = [UIButton buttonWithType:UIButtonTypeSystem];
+    NSString *label = busy ? @"…" : (installed ? NCLRL(@"移除") : NCLRL(@"获取"));
+    [action setTitle:label forState:UIControlStateNormal];
+    action.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    action.tag = indexPath.row;
+    action.accessibilityLabel = [NSString stringWithFormat:(installed ? NCLRL(@"移除 %@") : NCLRL(@"安装 %@")), entry.title];
+    [action addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
+    action.frame = CGRectMake(0, 0, 76, 32);
+    cell.accessoryView = action;
+    return cell;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row >= (NSInteger)self.entries.count) return;
+    NCLRModrinthEntry *entry = self.entries[indexPath.row];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:entry.title
+        message:[NSString stringWithFormat:@"%@\n\n%@\n%@ %@", entry.summary, entry.author,
+            NCLRModrinthCount(entry.downloads), NCLRL(@"次下载")]
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    if (self.installed[entry.projectId].length > 0) {
+        [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"移除") style:UIAlertActionStyleDestructive
+            handler:^(UIAlertAction *action) { (void)action; [weakSelf removeEntry:entry]; }]];
+    } else {
+        [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"安装到当前版本") style:UIAlertActionStyleDefault
+            handler:^(UIAlertAction *action) { (void)action; [weakSelf installEntry:entry]; }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds),
+        CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)actionTapped:(UIButton *)sender {
+    NSInteger row = sender.tag;
+    if (row < 0 || row >= (NSInteger)self.entries.count) return;
+    NCLRModrinthEntry *entry = self.entries[row];
+    if (self.downloading[entry.projectId].boolValue) return;
+    if (self.installed[entry.projectId].length > 0) {
+        [self removeEntry:entry];
+    } else {
+        [self installEntry:entry];
+    }
+}
+
+- (void)installEntry:(NCLRModrinthEntry *)entry {
+    NSString *projectId = entry.projectId;
+    if (projectId.length == 0 || self.downloading[projectId].boolValue) return;
+    self.downloading[projectId] = @YES;
+    [self.tableView reloadData];
+    self.statusLabel.text = [NSString stringWithFormat:NCLRL(@"正在查找 %@ 的兼容版本…"), entry.title];
+
+    NSString *enc = [projectId stringByAddingPercentEncodingWithAllowedCharacters:
+        [NSCharacterSet URLPathAllowedCharacterSet]] ?: projectId;
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:
+        @"https://api.modrinth.com/v2/project/%@/version", enc]];
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    [request setValue:NCLRModrinthUserAgent forHTTPHeaderField:@"User-Agent"];
+
+    __weak typeof(self) weakSelf = self;
+    [[[NSURLSession sharedSession] dataTaskWithRequest:request
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NCLRModrinthBrowserController *strong = weakSelf;
+            if (!strong) return;
+            (void)response;
+            if (error || ![json isKindOfClass:NSArray.class] || [json count] == 0) {
+                strong.downloading[projectId] = @NO;
+                [strong.tableView reloadData];
+                [strong presentError:NCLRL(@"没有可用的版本")
+                             message:error.localizedDescription ?: NCLRL(@"Modrinth 没有返回此项目的文件。")];
+                return;
+            }
+            // Never install a file built for another game version: a
+            // resource pack with the wrong pack_format silently fails to load.
+            NSDictionary *chosen = nil;
+            NSArray *availableVersions = @[];
+            for (id value in (NSArray *)json) {
+                if (![value isKindOfClass:NSDictionary.class]) continue;
+                NSArray *games = ((NSDictionary *)value)[@"game_versions"];
+                if (![games isKindOfClass:NSArray.class]) {
+                    if (!chosen) chosen = value;
+                    continue;
+                }
+                if (availableVersions.count == 0) availableVersions = games;
+                if (strong.gameVersion.length == 0 || [games containsObject:strong.gameVersion]) {
+                    chosen = value;
+                    break;
+                }
+            }
+            if (!chosen) {
+                strong.downloading[projectId] = @NO;
+                [strong.tableView reloadData];
+                [strong presentError:NCLRL(@"没有兼容版本")
+                             message:[NSString stringWithFormat:
+                                 NCLRL(@"此项目没有适用于 Minecraft %@ 的文件。项目提供的版本：%@"),
+                                 strong.gameVersion,
+                                 availableVersions.count > 0
+                                     ? [availableVersions componentsJoinedByString:@", "]
+                                     : NCLRL(@"未知")]];
+                return;
+            }
+            NSArray *fileList = [chosen isKindOfClass:NSDictionary.class] ? chosen[@"files"] : nil;
+            NSDictionary *file = nil;
+            for (id value in ([fileList isKindOfClass:NSArray.class] ? fileList : @[])) {
+                if (![value isKindOfClass:NSDictionary.class]) continue;
+                if (!file || [((NSDictionary *)value)[@"primary"] boolValue]) file = value;
+            }
+            NSString *downloadURL = NCLRString(file[@"url"]);
+            NSString *fileName = NCLRString(file[@"filename"]).lastPathComponent;
+            NSDictionary *hashes = [file[@"hashes"] isKindOfClass:NSDictionary.class]
+                ? file[@"hashes"] : nil;
+            NSString *sha512 = NCLRString(hashes[@"sha512"]);
+            if (downloadURL.length == 0 || fileName.length == 0) {
+                strong.downloading[projectId] = @NO;
+                [strong.tableView reloadData];
+                [strong presentError:NCLRL(@"文件缺失") message:NCLRL(@"此版本没有可下载的文件。")];
+                return;
+            }
+            NSURL *fileURL = [NSURL URLWithString:downloadURL];
+            if (![fileURL.scheme.lowercaseString isEqualToString:@"https"]) {
+                strong.downloading[projectId] = @NO;
+                [strong.tableView reloadData];
+                [strong presentError:NCLRL(@"拒绝下载") message:NCLRL(@"Modrinth 返回了非 HTTPS 下载地址。")];
+                return;
+            }
+            strong.statusLabel.text = [NSString stringWithFormat:NCLRL(@"正在下载 %@…"), fileName];
+            [[NCLRModrinthSession shared] downloadURL:fileURL
+                directory:[strong directoryPath]
+                 fileName:fileName
+                   sha512:sha512
+                 progress:^(double fraction) {
+                     strong.statusLabel.text = [NSString stringWithFormat:
+                         NCLRL(@"正在下载 %@… %d%%"), fileName, (int)(fraction * 100.0)];
+                 }
+               completion:^(NSString *savedPath, NSError *failure) {
+                     NCLRModrinthBrowserController *finish = weakSelf;
+                     if (!finish) return;
+                     finish.downloading[projectId] = @NO;
+                     if (failure || savedPath.length == 0) {
+                         [finish.tableView reloadData];
+                         [finish presentError:NCLRL(@"下载失败")
+                                      message:failure.localizedDescription ?: NCLRL(@"文件未保存。")];
+                         return;
+                     }
+                     finish.installed[projectId] = savedPath.lastPathComponent;
+                     [finish saveManifest];
+                     [finish.tableView reloadData];
+                     finish.statusLabel.text = [NSString stringWithFormat:NCLRL(@"已安装 %@。"), savedPath.lastPathComponent];
+               }];
+        });
+    }] resume];
+}
+
+- (void)removeEntry:(NCLRModrinthEntry *)entry {
+    NSString *name = self.installed[entry.projectId];
+    if (name.length == 0) return;
+    // Deleting a file is never one tap away: the user confirms it first.
+    UIAlertController *confirm = [UIAlertController
+        alertControllerWithTitle:NCLRL(@"移除已安装的内容？")
+                         message:[NSString stringWithFormat:
+                             NCLRL(@"%@ 的文件将从本机删除。可以随时重新下载。"), name]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [confirm addAction:[UIAlertAction actionWithTitle:NCLRL(@"取消") style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:NCLRL(@"移除") style:UIAlertActionStyleDestructive
+        handler:^(UIAlertAction *action) { (void)action; [weakSelf deleteEntry:entry]; }]];
+    [self presentViewController:confirm animated:YES completion:nil];
+}
+
+- (void)deleteEntry:(NCLRModrinthEntry *)entry {
+    NSString *name = self.installed[entry.projectId];
+    if (name.length == 0) return;
+    NSString *path = [[self directoryPath] stringByAppendingPathComponent:name.lastPathComponent];
+    NSError *error = nil;
+    if (![[NSFileManager defaultManager] removeItemAtPath:path error:&error] &&
+        ![[NSFileManager defaultManager] fileExistsAtPath:path]) {
+        error = nil; // Already gone: treat as removed.
+    }
+    if (error) {
+        [self presentError:NCLRL(@"无法移除") message:error.localizedDescription];
+        return;
+    }
+    [self.installed removeObjectForKey:entry.projectId];
+    [self saveManifest];
+    [self.tableView reloadData];
+    self.statusLabel.text = [NSString stringWithFormat:NCLRL(@"已移除 %@。"), name];
+}
+
+- (void)saveManifest {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:self.installed
+        options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil];
+    if (data) [data writeToFile:[self manifestPath] atomically:YES];
+}
+
+- (void)loadIcon:(NSString *)urlString {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) return;
+    static NSMutableSet<NSString *> *loading;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ loading = [NSMutableSet set]; });
+    @synchronized (loading) {
+        if ([loading containsObject:urlString]) return;
+        [loading addObject:urlString];
+    }
+    __weak typeof(self) weakSelf = self;
+    [[[NSURLSession sharedSession] dataTaskWithURL:url
+        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        (void)response; (void)error;
+        UIImage *image = data ? [UIImage imageWithData:data] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            @synchronized (loading) { [loading removeObject:urlString]; }
+            if (!image) return;
+            [NCLRModrinthIconCache() setObject:image forKey:urlString];
+            [weakSelf.tableView reloadData];
+        });
+    }] resume];
+}
+
+- (void)presentError:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title
+        message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:NCLRL(@"好") style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+@end
+
+static NSCache<NSString *, UIImage *> *NCLRModrinthIconCache(void) {
+    static NSCache<NSString *, UIImage *> *cache;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache = [[NSCache alloc] init];
+        cache.countLimit = 96;
+    });
+    return cache;
+}
 
 @interface NCLRModsController : NCLRPageController <UIDocumentPickerDelegate>
 @end
@@ -5627,6 +6514,10 @@ static NSString *NCLRSHA256OfFile(NSString *path) {
                                              actionTitle:NCLRL(@"导入") action:@selector(importTapped)]];
     UIButton *browsePacks = [self button:NCLRL(@"浏览仓库") action:@selector(browsePacksTapped) primary:NO];
     [self.stack addArrangedSubview:browsePacks];
+    UIButton *browseModrinth = [self button:NCLRL(@"Modrinth 目录")
+                                    action:@selector(browseModrinthTapped) primary:NO];
+    browseModrinth.accessibilityHint = NCLRL(@"在 Modrinth 上搜索并安装兼容当前版本的内容");
+    [self.stack addArrangedSubview:browseModrinth];
     NSArray<NSString *> *files = [[NSFileManager defaultManager]
         contentsOfDirectoryAtPath:self.directoryPath error:nil];
     NSMutableArray<NSString *> *shown = [NSMutableArray array];
@@ -5688,6 +6579,25 @@ static NSString *NCLRSHA256OfFile(NSString *path) {
                             size:10.0 weight:UIFontWeightRegular
                            color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
     [self.stack addArrangedSubview:note];
+}
+
+- (NSString *)selectedGameVersion {
+    NCLRStore *store = NCLRStore.shared;
+    for (NCLRVersion *version in store.versions) {
+        if ([version.identifier isEqualToString:store.selectedVersion]) return version.gameVersion;
+    }
+    return store.versions.firstObject.gameVersion;
+}
+
+- (void)browseModrinthTapped {
+    BOOL shaders = [self.directoryName isEqualToString:@"shaderpacks"];
+    NCLRModrinthBrowserController *vc = [NCLRModrinthBrowserController new];
+    vc.pageTitle = shaders ? @"Modrinth · Shaders" : @"Modrinth · Resource packs";
+    vc.targetDirectory = self.directoryName ?: @"resourcepacks";
+    vc.projectType = shaders ? @"shader" : @"resourcepack";
+    vc.gameVersion = [self selectedGameVersion];
+    vc.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:vc animated:YES completion:nil];
 }
 
 - (void)browsePacksTapped {
@@ -6718,6 +7628,290 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 @property (nonatomic, strong) UISwitch *keyVisibleSwitch;
 @end
 
+#pragma mark - Crash analysis
+
+/// The launcher's own handler records a signal number; a player cannot read
+/// "signal 11", so it is spelled out here with the action that helps.
+static NSString *NCLRSignalDescription(int number) {
+    switch (number) {
+        case SIGSEGV: return NCLRL(@"SIGSEGV · 非法内存访问");
+        case SIGABRT: return NCLRL(@"SIGABRT · 断言失败或主动中止");
+        case SIGBUS: return NCLRL(@"SIGBUS · 总线错误");
+        case SIGILL: return NCLRL(@"SIGILL · 非法指令");
+        case SIGFPE: return NCLRL(@"SIGFPE · 算术错误");
+        case SIGSYS: return NCLRL(@"SIGSYS · 非法系统调用");
+        default: return [NSString stringWithFormat:NCLRL(@"signal %d"), number];
+    }
+}
+
+/// Reads what the last runs left in `Documents/ktan-startup.log` and explains
+/// it. Local only: nothing is uploaded, and the log is never modified or
+/// deleted from here.
+@interface NCLRCrashAnalyzerController : UIViewController
+@property (nonatomic, strong) UIScrollView *scroll;
+@property (nonatomic, strong) UIStackView *stack;
+@property (nonatomic, copy) NSString *report;
+@property (nonatomic, strong) UILabel *statusLabel;
+- (void)reloadAnalysis;
+- (void)copyReport;
+- (void)closeTapped;
+@end
+
+@implementation NCLRCrashAnalyzerController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = NCLRCanvas();
+    self.view.accessibilityIdentifier = @"ktan.crashAnalyzer";
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = NCLRL(@"崩溃分析");
+    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    title.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:title];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:NCLRL(@"关闭") forState:UIControlStateNormal];
+    close.accessibilityLabel = NCLRL(@"关闭崩溃分析");
+    close.translatesAutoresizingMaskIntoConstraints = NO;
+    [close addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:close];
+
+    self.statusLabel = [[UILabel alloc] init];
+    self.statusLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    self.statusLabel.textColor = [UIColor colorWithWhite:0.62 alpha:1];
+    self.statusLabel.numberOfLines = 0;
+    self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.scroll = [[UIScrollView alloc] init];
+    self.scroll.alwaysBounceVertical = YES;
+    self.scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.scroll];
+
+    self.stack = [[UIStackView alloc] init];
+    self.stack.axis = UILayoutConstraintAxisVertical;
+    self.stack.spacing = 12.0;
+    self.stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.scroll addSubview:self.stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [close.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:8.0],
+        [close.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16.0],
+        [title.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:18.0],
+        [title.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12.0],
+        [title.trailingAnchor constraintLessThanOrEqualToAnchor:close.leadingAnchor constant:-8.0],
+        [self.scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.scroll.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:10.0],
+        [self.scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+        [self.stack.leadingAnchor constraintEqualToAnchor:self.scroll.frameLayoutGuide.leadingAnchor constant:18.0],
+        [self.stack.trailingAnchor constraintEqualToAnchor:self.scroll.frameLayoutGuide.trailingAnchor constant:-18.0],
+        [self.stack.topAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.topAnchor constant:8.0],
+        [self.stack.bottomAnchor constraintEqualToAnchor:self.scroll.contentLayoutGuide.bottomAnchor constant:-28.0],
+    ]];
+
+    [self reloadAnalysis];
+}
+
+- (UILabel *)text:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color {
+    UILabel *label = [[UILabel alloc] init];
+    label.text = text;
+    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.textColor = color;
+    label.numberOfLines = 0;
+    return label;
+}
+
+- (void)closeTapped {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)reloadAnalysis {
+    for (UIView *view in self.stack.arrangedSubviews) {
+        [self.stack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    self.report = nil;
+    self.statusLabel.text = nil;
+
+    NSString *path = NCLRStartupLogPath();
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    // The log is appended on every launch and never rotated, so a long-lived
+    // install can hold megabytes. Analyse the tail only, starting on a line
+    // boundary so the cut cannot split a UTF-8 character.
+    BOOL truncated = NO;
+    if (data.length > 512u * 1024u) {
+        NSUInteger cut = data.length - 512u * 1024u;
+        NSData *newline = [@"\n" dataUsingEncoding:NSUTF8StringEncoding];
+        NSRange found = [data rangeOfData:newline options:0
+                                  inRange:NSMakeRange(cut, data.length - cut)];
+        if (found.location != NSNotFound) {
+            data = [data subdataWithRange:NSMakeRange(found.location + 1,
+                                                      data.length - found.location - 1)];
+            truncated = YES;
+        }
+    }
+    NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+    if (text.length == 0) {
+        [self.stack addArrangedSubview:[self text:NCLRL(@"还没有启动日志：本机尚未记录到一次启动。请运行一次游戏，再回到这里查看。")
+                                            size:13 weight:UIFontWeightRegular
+                                           color:NCLRColor(0.72, 0.72, 0.72, 1.0)]];
+        return;
+    }
+
+    NSArray<NSString *> *lines = [text componentsSeparatedByString:@"\n"];
+    NSMutableArray<NSString *> *findings = [NSMutableArray array];
+    NSMutableArray<NSString *> *exceptions = [NSMutableArray array];
+    NSString *build = nil;
+    NSString *lastFatal = nil;
+    NSInteger fatalCount = 0;
+    BOOL guestHost = NO, smallStack = NO, overlayChurn = NO, resourcesMissing = NO;
+    BOOL memoryPressure = NO, metalProblem = NO;
+    for (NSString *line in lines) {
+        if (line.length == 0) continue;
+        if ([line containsString:@"ktan build:"]) {
+            build = line;
+        } else if ([line containsString:@"FATAL signal"]) {
+            fatalCount++;
+            lastFatal = line;
+        } else if ([line containsString:@"uncaught "]) {
+            if (exceptions.count < 3) [exceptions addObject:line];
+        } else if ([line containsString:@"hosted as a guest by"]) {
+            guestHost = YES;
+        } else if ([line containsString:@"the engine needs 136 MB"]) {
+            smallStack = YES;
+        } else if ([line containsString:@"touch bridge: retired the replaced overlay"]) {
+            overlayChurn = YES;
+        } else if ([line containsString:@"horizon-resources.json is missing"] ||
+                   [line containsString:@"was never prepared"]) {
+            resourcesMissing = YES;
+        } else if ([line containsString:@"Out of memory"] ||
+                   [line.lowercaseString containsString:@"memorystatus"] ||
+                   [line containsString:@"Cannot allocate memory"]) {
+            memoryPressure = YES;
+        } else if ([line containsString:@"MTLCommandBuffer"] ||
+                   [line containsString:@"swapchain"] ||
+                   [line containsString:@"drawable"]) {
+            metalProblem = YES;
+        }
+    }
+
+    NSMutableString *report = [NSMutableString string];
+    if (build.length > 0) {
+        [report appendFormat:@"%@\n", build];
+        [findings addObject:[NSString stringWithFormat:NCLRL(@"安装的构建：%@"), build]];
+    }
+    [findings addObject:fatalCount > 0
+        ? [NSString stringWithFormat:NCLRL(@"日志中记录到 %ld 次致命信号。"), (long)fatalCount]
+        : NCLRL(@"日志中没有致命信号记录。")];
+
+    if (lastFatal.length > 0) {
+        // "1234.567 FATAL signal 11 code 0 addr 0x0" → the signal number.
+        NSArray<NSString *> *parts = [lastFatal componentsSeparatedByString:@" "];
+        NSInteger signalNumber = 0;
+        for (NSUInteger index = 0; index + 1 < parts.count; index++) {
+            if ([parts[index] isEqualToString:@"signal"]) {
+                signalNumber = [parts[index + 1] integerValue];
+                break;
+            }
+        }
+        [findings addObject:[NSString stringWithFormat:NCLRL(@"最近一次信号：%@"),
+            NCLRSignalDescription((int)signalNumber)]];
+        NSTimeInterval stamp = [parts.firstObject doubleValue];
+        if (stamp > 0) {
+            NSDateFormatter *format = [[NSDateFormatter alloc] init];
+            format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+            format.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+            [findings addObject:[NSString stringWithFormat:NCLRL(@"记录时间：%@"),
+                [format stringFromDate:[NSDate dateWithTimeIntervalSince1970:stamp]]]];
+        }
+        [report appendFormat:@"%@\n", lastFatal];
+    }
+
+    for (NSString *exception in exceptions) {
+        [findings addObject:[NSString stringWithFormat:NCLRL(@"未捕获异常：%@"), exception]];
+        [report appendFormat:@"%@\n", exception];
+    }
+
+    if (memoryPressure) {
+        [findings addObject:NCLRL(@"可能原因：内存不足。在设置中降低 WASM 模组内存上限，或减少同时启用的模组，然后重新启动游戏。")];
+    }
+    if (resourcesMissing) {
+        [findings addObject:NCLRL(@"可能原因：资源树未准备完整。回到主页运行一次扫描与修复，让资源重新准备。")];
+    }
+    if (metalProblem) {
+        [findings addObject:NCLRL(@"可能原因：Metal 交换链或绘制失败。关闭录屏、画中画后重试；若仍出现，请附上本报告。")];
+    }
+    if (smallStack || guestHost) {
+        [findings addObject:NCLRL(@"运行环境：应用由宿主（例如 LiveContainer）托管，主线程栈和内存预算来自宿主。如果只在宿主内崩溃，请直接从系统启动一次对照。")];
+    }
+    if (overlayChurn) {
+        [findings addObject:NCLRL(@"触摸桥被重建过。1.8.0 起旧覆盖层会被回收；这份日志来自旧构建时，请先更新。")];
+    }
+    if (fatalCount == 0 && exceptions.count == 0) {
+        [findings addObject:NCLRL(@"没有找到崩溃证据。如果游戏黑屏或没有响应，请在问题发生后立即回到这里刷新：日志只保留最后一次运行之前的记录。")];
+    }
+
+    [self.stack addArrangedSubview:[self text:NCLRL(@"结论")
+                                        size:12 weight:UIFontWeightBold
+                                       color:NCLRAccent()]];
+    for (NSString *finding in findings) {
+        [self.stack addArrangedSubview:[self text:finding size:13 weight:UIFontWeightRegular
+                                            color:NCLRColor(0.86, 0.86, 0.86, 1.0)]];
+        [report appendFormat:@"%@\n", finding];
+    }
+
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    [copy setTitle:NCLRL(@"复制报告") forState:UIControlStateNormal];
+    copy.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    [copy setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
+    copy.backgroundColor = NCLRAccent();
+    copy.layer.cornerRadius = 8.0;
+    [copy.heightAnchor constraintGreaterThanOrEqualToConstant:42.0].active = YES;
+    [copy addTarget:self action:@selector(copyReport) forControlEvents:UIControlEventTouchUpInside];
+
+    UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
+    [refresh setTitle:NCLRL(@"刷新") forState:UIControlStateNormal];
+    refresh.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    refresh.backgroundColor = NCLRRaisedSurface();
+    refresh.layer.cornerRadius = 8.0;
+    [refresh.heightAnchor constraintGreaterThanOrEqualToConstant:42.0].active = YES;
+    [refresh addTarget:self action:@selector(reloadAnalysis) forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *actions = [[UIStackView alloc] initWithArrangedSubviews:@[copy, refresh]];
+    actions.axis = UILayoutConstraintAxisHorizontal;
+    actions.spacing = 10.0;
+    actions.distribution = UIStackViewDistributionFillEqually;
+    [self.stack addArrangedSubview:actions];
+
+    self.statusLabel.text = truncated
+        ? [NSString stringWithFormat:NCLRL(@"读取 %lu 行（最近 512 KB）· %@"),
+           (unsigned long)lines.count, path.lastPathComponent]
+        : [NSString stringWithFormat:NCLRL(@"读取 %lu 行 · %@"),
+           (unsigned long)lines.count, path.lastPathComponent];
+    [self.stack addArrangedSubview:self.statusLabel];
+
+    NSUInteger tailCount = MIN(lines.count, (NSUInteger)40);
+    NSArray<NSString *> *tail = [lines subarrayWithRange:NSMakeRange(lines.count - tailCount, tailCount)];
+    [self.stack addArrangedSubview:[self text:NCLRL(@"日志末尾")
+                                        size:12 weight:UIFontWeightBold
+                                       color:NCLRAccent()]];
+    UILabel *log = [self text:[tail componentsJoinedByString:@"\n"] size:9 weight:UIFontWeightRegular
+                        color:NCLRColor(0.66, 0.66, 0.66, 1.0)];
+    log.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
+    [self.stack addArrangedSubview:log];
+    [report appendFormat:@"\n%@\n", [tail componentsJoinedByString:@"\n"]];
+    self.report = report;
+}
+
+- (void)copyReport {
+    if (self.report.length == 0) return;
+    UIPasteboard.generalPasteboard.string = self.report;
+    self.statusLabel.text = NCLRL(@"报告已复制到剪贴板。");
+}
+@end
+
 @interface NCLRSettingsController : NCLRPageController
 @property (nonatomic, strong) UISlider *gyroSlider;
 @property (nonatomic, strong) UISwitch *gyroInvertXSwitch;
@@ -6730,6 +7924,7 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
 @property (nonatomic, strong) UILabel *gyroValue;
 @property (nonatomic, strong) UILabel *downloadConcurrencyValue;
 @property (nonatomic, strong) UILabel *wasmMemoryValue;
+- (void)openCrashAnalyzer;
 @end
 
 @implementation NCLRSettingsController
@@ -6922,6 +8117,27 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [self.stack addArrangedSubview:[self gyroCard]];
     [self.stack addArrangedSubview:[self mouseCard]];
 
+    UIView *diagnostics = [self card];
+    UILabel *diagnosticsTitle = [self eyebrow:NCLRL(@"诊断")];
+    UILabel *diagnosticsText = [self label:NCLRL(@"读取 Documents/ktan-startup.log，汇总致命信号、未捕获异常和可能原因。报告只在本机生成，不会上传，也不会修改或删除日志。")
+                                    size:12.0 weight:UIFontWeightRegular
+                                   color:NCLRColor(0.70, 0.70, 0.70, 1.0)];
+    UIButton *analyze = [self button:NCLRL(@"崩溃分析") action:@selector(openCrashAnalyzer) primary:NO];
+    analyze.accessibilityHint = NCLRL(@"查看最近一次运行的崩溃原因");
+    UIStackView *diagnosticsStack = [[UIStackView alloc] initWithArrangedSubviews:
+        @[diagnosticsTitle, diagnosticsText, analyze]];
+    diagnosticsStack.axis = UILayoutConstraintAxisVertical;
+    diagnosticsStack.spacing = 8.0;
+    diagnosticsStack.translatesAutoresizingMaskIntoConstraints = NO;
+    [diagnostics addSubview:diagnosticsStack];
+    [NSLayoutConstraint activateConstraints:@[
+        [diagnosticsStack.leadingAnchor constraintEqualToAnchor:diagnostics.leadingAnchor constant:16.0],
+        [diagnosticsStack.trailingAnchor constraintEqualToAnchor:diagnostics.trailingAnchor constant:-16.0],
+        [diagnosticsStack.topAnchor constraintEqualToAnchor:diagnostics.topAnchor constant:14.0],
+        [diagnosticsStack.bottomAnchor constraintEqualToAnchor:diagnostics.bottomAnchor constant:-14.0],
+    ]];
+    [self.stack addArrangedSubview:diagnostics];
+
     UIView *about = [self card];
     UILabel *aboutTitle = [self eyebrow:NCLRL(@"关于")];
     NSString *bundleVersion = [NSBundle mainBundle].infoDictionary[@"NCLRVersionName"] ?: @"V1.0.0";
@@ -6946,6 +8162,12 @@ static NCLRAccountPalette *NCLRLauncherAccountPalette(void) {
     [clear setTitleColor:[UIColor colorWithRed:0.75 green:0.12 blue:0.12 alpha:1.0]
                 forState:UIControlStateNormal];
     [self.stack addArrangedSubview:clear];
+}
+
+- (void)openCrashAnalyzer {
+    NCLRCrashAnalyzerController *analyzer = [NCLRCrashAnalyzerController new];
+    analyzer.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:analyzer animated:YES completion:nil];
 }
 
 - (UIView *)gyroCard {
@@ -9220,7 +10442,7 @@ static NSString *NCLRResourceObjectPath(NSString *objects, NSString *hash) {
         NSString *jarPath = [cache stringByAppendingPathComponent:@"client.jar"];
         NSString *indexPath = [cache stringByAppendingPathComponent:@"index.json"];
         NSString *objects = [cache stringByAppendingPathComponent:@"objects"];
-        NSString *out = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client/26.3"];
+        NSString *out = NCLRPreparedResourcesDirectory();
         NCLRCreateDirectory(cache);
         NCLRCreateDirectory(objects);
         NSString *error = nil;
