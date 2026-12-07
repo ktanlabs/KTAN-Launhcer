@@ -4399,6 +4399,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 @end
 
+static char NCLRUpdateURLKey;
+
 @interface NCLRHomeController : NCLRPageController
 @property (nonatomic, strong) UILabel *prepareStatusLabel;
 @property (nonatomic, strong) UIButton *launchButton;
@@ -4409,6 +4411,10 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 @property (nonatomic, strong) NSDate *communityValidationTime;
 @property (nonatomic, strong) UIView *updateBanner;
 @property (nonatomic, strong) UILabel *updateLabel;
+- (void)checkForUpdates;
+- (BOOL)isNewerVersion:(NSString *)remote than:(NSString *)local;
+- (void)openUpdateTapped;
+- (void)repairFilesTapped;
 @end
 
 @implementation NCLRHomeController
@@ -4442,7 +4448,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     // Update banner (hidden until a newer GitHub release is found).
     UIView *banner = [self card];
     banner.hidden = YES;
-    UILabel *ul = [self label:@"Update available" size:13 weight:UIFontWeightSemibold color:UIColor.whiteColor];
+    UILabel *ul = [self label:@"Update available" size:13 weight:UIFontWeightSemibold color:NCLRColor(0.96, 0.96, 0.96, 1.0)];
     UILabel *ud = [self label:@"" size:11 weight:UIFontWeightRegular color:[UIColor colorWithWhite:0.75 alpha:1]];
     ud.numberOfLines = 0;
     UIButton *ub = [self button:@"Open release" action:@selector(openUpdateTapped) primary:YES];
@@ -4960,8 +4966,6 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
     }];
     [self updateLaunchControlsAnimated:YES];
 }
-@end
-
 
 - (void)checkForUpdates {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -4979,7 +4983,9 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.updateLabel.text = [NSString stringWithFormat:@"Ktan Launcher %@ is available (you have %@).", tag, current];
                 self.updateBanner.hidden = NO;
-                objc_setAssociatedObject(self, "updateURL", htmlUrl ?: @"https://github.com/ktanlabs/KTAN-Launhcer/releases/latest", OBJC_ASSOCIATION_COPY_NONATOMIC);
+                objc_setAssociatedObject(self, &NCLRUpdateURLKey,
+                                         htmlUrl ?: @"https://github.com/ktanlabs/KTAN-Launhcer/releases/latest",
+                                         OBJC_ASSOCIATION_COPY_NONATOMIC);
             });
         }
     });
@@ -5006,7 +5012,7 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
 }
 
 - (void)openUpdateTapped {
-    NSString *url = objc_getAssociatedObject(self, "updateURL");
+    NSString *url = objc_getAssociatedObject(self, &NCLRUpdateURLKey);
     if (url.length == 0) url = @"https://github.com/ktanlabs/KTAN-Launhcer/releases/latest";
     NSURL *u = [NSURL URLWithString:url];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
@@ -5021,9 +5027,8 @@ static NSArray<SCNMaterial *> *NCLRPlayerMaterials(UIImage *atlas, NSInteger u, 
         preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
-    self.resourcesReady = NO;
-    [self checkResources];
 }
+@end
 
 @interface NCLRVersionsController : NCLRPageController
 @property (nonatomic, strong) UIView *prepareCard;
@@ -5222,7 +5227,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
     UILabel *title = [[UILabel alloc] init];
     title.text = self.pageTitle ?: @"Registry";
     title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
-    title.textColor = UIColor.whiteColor;
+    title.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     title.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:title];
 
@@ -5364,7 +5369,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
     NCLRRegistryEntry *e = self.filtered[indexPath.row];
     cell.textLabel.text = [NSString stringWithFormat:@"%@  v%@", e.name, e.version];
     cell.textLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    cell.textLabel.textColor = UIColor.whiteColor;
+    cell.textLabel.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@ · %lld KB\n%@",
         e.kind, e.author, e.size / 1024, e.summary];
     cell.detailTextLabel.numberOfLines = 3;
@@ -5583,9 +5588,8 @@ static NSString *NCLRSHA256OfFile(NSString *path) {
     vc.pageTitle = @"Mod registry";
     vc.targetDirectory = @"horizon-mods";
     vc.kindFilter = @[@"mod", @"native-mod", @"datapack"];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:nav animated:YES completion:nil];
+    vc.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:vc animated:YES completion:nil];
 }
 @end
 
@@ -5695,9 +5699,8 @@ static NSString *NCLRSHA256OfFile(NSString *path) {
     } else {
         vc.kindFilter = @[@"resourcepack"];
     }
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
-    nav.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:nav animated:YES completion:nil];
+    vc.modalPresentationStyle = UIModalPresentationFullScreen;
+    [self presentViewController:vc animated:YES completion:nil];
 }
 
 - (void)importTapped {

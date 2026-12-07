@@ -17,6 +17,20 @@ source "$ROOT/scripts/ios-swift-support.sh"
 
 test -f "$MAIN_SOURCE"
 
+# The greps below cannot see structure. A method written after an @end (or a
+# method missing from its class) is reported by clang as "missing context for
+# method declaration", which only shows up on the macOS build. Catch it here by
+# tracking Objective-C blocks instead.
+awk '
+    /^[[:space:]]*@(interface|implementation|protocol)[[:space:]]/ { depth = 1; next }
+    /^[[:space:]]*@end[[:space:]]*$/ { depth = 0; next }
+    depth == 0 && /^[-+][[:space:]]*\(/ {
+        printf "%s:%d: method outside an Objective-C block: %s\n", FILENAME, NR, $0
+        bad = 1
+    }
+    END { exit bad ? 1 : 0 }
+' "$MAIN_SOURCE"
+
 grep -q 'initWithConcurrency:concurrency' "$MAIN_SOURCE"
 grep -q 'downloadConcurrencyChanged:' "$MAIN_SOURCE"
 grep -q 'downloadSourceChanged:' "$MAIN_SOURCE"
