@@ -433,6 +433,8 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *NCLRExtraTranslationTabl
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         table = @{
+        @"自动弹出键盘" : @[@"Open the keyboard automatically", @"Klavyeyi otomatik aç"],
+        @"显示指针圆点" : @[@"Show pointer dot", @"Fare işaretçisini göster"],
         @"%@ 不存在。运行一次资源准备即可重建。" : @[@"%@ is missing. Run resource preparation once to rebuild it.", @"%@ yok. Yeniden oluşturmak için kaynak hazırlığını bir kez çalıştırın."],
         @"%@ 副本" : @[@"%@ copy", @"%@ kopyası"],
         @"%@ 可用，共 %@" : @[@"%@ available, %@ in total", @"%@ kullanılabilir, toplam %@"],

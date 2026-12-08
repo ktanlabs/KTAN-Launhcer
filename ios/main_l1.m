@@ -496,39 +496,39 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r green:g blue:b alpha:a];
 }
 
-// The launcher palette is a Minecraft GUI palette: grey stone panels with a
-// hard dark border, stone buttons and a grass-green accent for the primary
-// action. Every surface is flat and square; the depth comes from the border and
-// the hard drop shadow, not from gradients or rounded corners.
+// The launcher palette is modern and quiet: deep slate surfaces, hairline
+// borders and one living green for the primary action. Cards are rounded and
+// flat; hierarchy comes from spacing and one accent, not from thick borders or
+// hard drop shadows.
 static UIColor *NCLRSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.278 green:0.278 blue:0.302 alpha:1]
-                        : [UIColor colorWithRed:0.776 green:0.776 blue:0.776 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.090 green:0.102 blue:0.122 alpha:1]
+                        : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1];
 }
 
 static UIColor *NCLRCanvas(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.165 green:0.165 blue:0.184 alpha:1]
-                        : [UIColor colorWithRed:0.741 green:0.741 blue:0.725 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.055 green:0.063 blue:0.078 alpha:1]
+                        : [UIColor colorWithRed:0.949 green:0.957 blue:0.969 alpha:1];
 }
 
 static UIColor *NCLRSunkenSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.118 green:0.118 blue:0.133 alpha:1]
-                        : [UIColor colorWithRed:0.545 green:0.545 blue:0.545 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.043 green:0.051 blue:0.063 alpha:1]
+                        : [UIColor colorWithRed:0.922 green:0.933 blue:0.949 alpha:1];
 }
 
 static UIColor *NCLRRaisedSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.369 green:0.369 blue:0.396 alpha:1]
-                        : [UIColor colorWithRed:0.851 green:0.851 blue:0.851 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.129 green:0.149 blue:0.180 alpha:1]
+                        : [UIColor colorWithRed:0.949 green:0.957 blue:0.976 alpha:1];
 }
 
 static UIColor *NCLRBorder(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.047 green:0.047 blue:0.055 alpha:1]
-                        : [UIColor colorWithRed:0.204 green:0.204 blue:0.204 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithWhite:1.0 alpha:0.10]
+                        : [UIColor colorWithWhite:0.0 alpha:0.09];
 }
 
 /// Grass green: the primary action carries the block the game is named after.
 static UIColor *NCLRAccent(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.427 green:0.729 blue:0.239 alpha:1]
-                        : [UIColor colorWithRed:0.290 green:0.541 blue:0.137 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.353 green:0.784 blue:0.376 alpha:1]
+                        : [UIColor colorWithRed:0.180 green:0.561 blue:0.235 alpha:1];
 }
 
 /// A dimmer accent for glows and outlines that must not shout.
@@ -551,63 +551,17 @@ static UIColor *NCLRSidebarUnselectedForeground(void) {
                         : [UIColor colorWithWhite:0.46 alpha:1.0];
 }
 
-/// The launcher's type: the system monospaced face everywhere, so headings and
-/// buttons read as block text instead of the rounded platform font. No font
-/// file has to ship with the IPA.
+/// The launcher's type: the system face. It is the readable default on every
+/// device and keeps long Turkish labels inside their buttons; no font file has
+/// to ship with the IPA.
 static UIFont *NCLRPixelFont(CGFloat size, UIFontWeight weight) {
-    UIFont *monospaced = [UIFont monospacedSystemFontOfSize:size weight:weight];
-    UIFontDescriptor *descriptor = monospaced.fontDescriptor;
-    // Slightly condensed: long Turkish labels stay on one line more often.
-    UIFontDescriptor *condensed = [descriptor
-        fontDescriptorWithMatrix:CGAffineTransformMakeScale(0.96, 1.0)];
-    UIFont *font = condensed ? [UIFont fontWithDescriptor:condensed size:size] : monospaced;
-    return font ?: monospaced;
+    return [UIFont systemFontOfSize:size weight:weight];
 }
 
-/// A 16×16 stone tile drawn once, used as the canvas pattern. Blocks in the
-/// game are flat colour plus a little grain; the pattern gives the launcher the
-/// same grain without an image asset.
+/// The launcher background. It used to be a stone tile pattern; the modern
+/// layout keeps it flat and lets the cards carry the depth.
 static UIColor *NCLRBlockCanvasColor(void) {
-    static UIImage *dark;
-    static UIImage *light;
-    if (NCLRDarkMode ? dark != nil : light != nil) {
-        return [UIColor colorWithPatternImage:NCLRDarkMode ? dark : light];
-    }
-    CGFloat scale = UIScreen.mainScreen.scale > 0.0 ? UIScreen.mainScreen.scale : 2.0;
-    CGSize tile = CGSizeMake(16.0, 16.0);
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
-    format.scale = scale;
-    format.opaque = YES;
-    UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:tile format:format]
-        imageWithActions:^(UIGraphicsImageRendererContext *context) {
-            CGContextRef cg = context.CGContext;
-            UIColor *base = NCLRDarkMode
-                ? [UIColor colorWithRed:0.180 green:0.180 blue:0.196 alpha:1.0]
-                : [UIColor colorWithRed:0.741 green:0.741 blue:0.725 alpha:1.0];
-            [base setFill];
-            CGContextFillRect(cg, CGRectMake(0.0, 0.0, tile.width, tile.height));
-            // Deterministic specks: the same tile on every launch and device.
-            uint32_t seed = NCLRDarkMode ? 0x9E3779B9u : 0x85EBCA6Bu;
-            CGFloat strength = NCLRDarkMode ? 0.10 : 0.06;
-            for (NSUInteger index = 0; index < 44; index++) {
-                seed = seed * 1664525u + 1013904223u;
-                CGFloat x = (CGFloat)((seed >> 8) % 16u);
-                seed = seed * 1664525u + 1013904223u;
-                CGFloat y = (CGFloat)((seed >> 8) % 16u);
-                BOOL lighter = ((seed >> 4) & 1u) == 1u;
-                UIColor *speck = lighter
-                    ? [UIColor colorWithWhite:1.0 alpha:strength]
-                    : [UIColor colorWithWhite:0.0 alpha:strength + 0.04];
-                [speck setFill];
-                CGContextFillRect(cg, CGRectMake(x, y, 1.0, 1.0));
-            }
-            // A one-pixel darker seam around the tile reads as a block edge.
-            [[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.12 : 0.06] setFill];
-            CGContextFillRect(cg, CGRectMake(0.0, tile.height - 1.0, tile.width, 1.0));
-            CGContextFillRect(cg, CGRectMake(tile.width - 1.0, 0.0, 1.0, tile.height));
-        }];
-    if (NCLRDarkMode) dark = image; else light = image;
-    return [UIColor colorWithPatternImage:image];
+    return NCLRCanvas();
 }
 
 static BOOL NCLRTokenExpired(NSString *token) {
@@ -1231,6 +1185,18 @@ static CGPoint NCLRPointerPixel = {-1.0, -1.0};
 // Hide the system pointer whenever a mouse is connected. A non-interactive
 // window overlay supplies the menu pointer while the engine draws its crosshair.
 static BOOL NCLRSystemPointerHidden = NO;
+
+// The launcher draws its own small dot where the pointer is. Some players want
+// the crosshair alone, so the dot can be switched off from the mouse settings.
+static BOOL NCLRHidePointerDot = NO;
+
+/// Whether the game may raise the keyboard by itself when a text field opens.
+/// Off means the keyboard stays down until the player opens it explicitly.
+static BOOL NCLRAutoKeyboardEnabled(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    if ([defaults objectForKey:@"nclr.autoKeyboard"] == nil) return YES;
+    return [defaults boolForKey:@"nclr.autoKeyboard"];
+}
 
 static void NCLRNotePointerAtPixel(CGPoint pixel);
 
@@ -2143,7 +2109,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
             self.pointerDot.center = CGPointMake(CGRectGetMidX(window.bounds), CGRectGetMidY(window.bounds));
         }
     }
-    self.pointerDot.hidden = !NCLRSystemPointerHidden || self.lockDesired || pointerAPI;
+    self.pointerDot.hidden = NCLRHidePointerDot || !NCLRSystemPointerHidden || self.lockDesired || pointerAPI;
     [window bringSubviewToFront:self.pointerDot];
     if (!pointerAPI) return;
     if (self.pointerHiding && self.pointerHidingView == (view.window ?: view)) {
@@ -2603,6 +2569,8 @@ static NSString *NCLRActiveTouchController(void) {
 @property (nonatomic, assign) BOOL mouseInvertY;
 @property (nonatomic, assign) BOOL mouseSwapAxes;
 @property (nonatomic, assign) CGFloat mouseSensitivity;
+/// The launcher's own pointer dot; off leaves only the game's crosshair.
+@property (nonatomic, assign) BOOL hidePointerDot;
 + (instancetype)shared;
 - (void)save;
 @end
@@ -2623,6 +2591,7 @@ static NSString *NCLRActiveTouchController(void) {
         preferences.mouseInvertY = NCLRInputFlag(json, @"mouseInvertY");
         preferences.mouseSwapAxes = NCLRInputFlag(json, @"mouseSwapAxes");
         preferences.mouseSensitivity = NCLRInputSensitivity(json, @"mouseSensitivity", 1.5, 0.5, 5.0);
+        preferences.hidePointerDot = NCLRInputFlag(json, @"hidePointerDot");
         [preferences updateMouseMirrors];
         if (!stored) [preferences save];
     });
@@ -2634,6 +2603,7 @@ static NSString *NCLRActiveTouchController(void) {
     NCLRMouseInvertY = self.mouseInvertY;
     NCLRMouseSwapAxes = self.mouseSwapAxes;
     NCLRMouseSensitivity = self.mouseSensitivity;
+    NCLRHidePointerDot = self.hidePointerDot;
 }
 
 - (void)save {
@@ -2647,6 +2617,7 @@ static NSString *NCLRActiveTouchController(void) {
         @"mouseInvertY": @(self.mouseInvertY),
         @"mouseSwapAxes": @(self.mouseSwapAxes),
         @"mouseSensitivity": @(self.mouseSensitivity),
+        @"hidePointerDot": @(self.hidePointerDot),
     } forKey:NCLRHardwareInputPreference];
 }
 @end
@@ -2902,6 +2873,12 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
             if ([key isKindOfClass:[NSString class]]) [self.hiddenKeys addObject:key];
         }
     }
+    // The inventory screen brings up the keyboard by itself; a separate
+    // keyboard button there only covered the item grid, so it is gone from
+    // every layout, including configs written by older builds.
+    [self.bindings removeObjectForKey:NCLRInventoryKeyboard];
+    [self.positions removeObjectForKey:NCLRInventoryKeyboard];
+    [self.deletedKeys addObject:NCLRInventoryKeyboard];
     // The system-keyboard control is now a persistent, editable overlay.
     [self.hiddenKeys removeObject:@"keyboard"];
     [self.deletedKeys removeObject:@"keyboard"];
@@ -3005,6 +2982,8 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
     } mutableCopy];
     [self.hiddenKeys setSet:[NSSet setWithArray:@[@"settings", @"debug", @"perspective", @"offhand", @"shield"]]];
     [self.swipeThroughKeys removeAllObjects];
+    [self.positions removeObjectForKey:NCLRInventoryKeyboard];
+    [self.deletedKeys addObject:NCLRInventoryKeyboard];
 }
 
 - (BOOL)isHidden:(NSString *)key {
@@ -3023,7 +3002,6 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
 - (void)applyPreset:(NSString *)preset {
     NSDictionary *inventoryEscape = self.positions[NCLRInventoryEscape];
     NSDictionary *pauseEscape = self.positions[NCLRPauseEscape];
-    NSDictionary *inventoryKeyboard = self.positions[NCLRInventoryKeyboard];
     NSDictionary *pauseKeyboard = self.positions[NCLRPauseKeyboard];
     if ([preset isEqualToString:@"classic"]) {
         self.positions = [@{
@@ -3056,7 +3034,10 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
     }
     if (inventoryEscape) self.positions[NCLRInventoryEscape] = inventoryEscape;
     if (pauseEscape) self.positions[NCLRPauseEscape] = pauseEscape;
-    if (inventoryKeyboard) self.positions[NCLRInventoryKeyboard] = inventoryKeyboard;
+    // No preset carries an inventory keyboard button: the inventory opens the
+    // keyboard on its own.
+    [self.positions removeObjectForKey:NCLRInventoryKeyboard];
+    [self.deletedKeys addObject:NCLRInventoryKeyboard];
     if (pauseKeyboard) self.positions[NCLRPauseKeyboard] = pauseKeyboard;
 }
 
@@ -4206,7 +4187,15 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     self.scroll = [[UIScrollView alloc] init];
     self.scroll.translatesAutoresizingMaskIntoConstraints = NO;
     self.scroll.alwaysBounceVertical = YES;
-    self.scroll.showsVerticalScrollIndicator = NO;
+    self.scroll.showsVerticalScrollIndicator = YES;
+    self.scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    // A finger should start scrolling at once and a flick should carry further:
+    // fast deceleration and no content-touch delay are what make a list feel
+    // light on a phone instead of sticky.
+    self.scroll.delaysContentTouches = NO;
+    self.scroll.canCancelContentTouches = YES;
+    self.scroll.decelerationRate = UIScrollViewDecelerationRateFast;
+    self.scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.view addSubview:self.scroll];
     self.stack = [[UIStackView alloc] init];
     self.stack.axis = UILayoutConstraintAxisVertical;
@@ -4256,10 +4245,10 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
 }
 
 - (UILabel *)eyebrow:(NSString *)text {
-    UILabel *label = [self label:text size:9.0 weight:UIFontWeightBold
-                            color:NCLRColor(0.50, 0.50, 0.50, 1.0)];
+    UILabel *label = [self label:text size:11.0 weight:UIFontWeightSemibold
+                            color:NCLRColor(0.56, 0.60, 0.66, 1.0)];
     label.attributedText = [[NSAttributedString alloc] initWithString:text attributes:@{
-        NSKernAttributeName : @1.6
+        NSKernAttributeName : @0.5
     }];
     return label;
 }
@@ -4268,54 +4257,42 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = NCLRSurface();
-    // A Minecraft GUI panel: square, a thick dark border and a hard one-pixel
-    // highlight along the top edge. No rounded corners, no soft shadow.
-    card.layer.cornerRadius = 0.0;
-    card.layer.borderWidth = 3.0;
+    // A modern panel: one rounded corner radius, a hairline border and a soft
+    // shadow. No thick frame, no highlight strip.
+    card.layer.cornerRadius = 16.0;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.layer.borderWidth = 1.0;
     card.layer.borderColor = NCLRBorder().CGColor;
     card.clipsToBounds = YES;
-    UIView *highlight = [[UIView alloc] init];
-    highlight.translatesAutoresizingMaskIntoConstraints = NO;
-    highlight.backgroundColor = [UIColor colorWithWhite:NCLRDarkMode ? 1.0 : 0.0
-                                                  alpha:NCLRDarkMode ? 0.06 : 0.04];
-    highlight.userInteractionEnabled = NO;
-    [card addSubview:highlight];
-    [NSLayoutConstraint activateConstraints:@[
-        [highlight.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
-        [highlight.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
-        [highlight.topAnchor constraintEqualToAnchor:card.topAnchor],
-        [highlight.heightAnchor constraintEqualToConstant:2.0],
-    ]];
     return card;
 }
 
 - (UIButton *)button:(NSString *)title action:(SEL)action primary:(BOOL)primary {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
-    button.titleLabel.font = NCLRPixelFont(15.0, UIFontWeightBold);
-    // Long Turkish labels are wider than the Chinese ones they replaced; they
-    // are allowed to wrap instead of running past the button's edge.
+    button.titleLabel.font = NCLRPixelFont(15.0, UIFontWeightSemibold);
+    // Long Turkish labels wrap inside the button instead of running past its
+    // edge: two lines, word wrapping and hard clipping at the rounded corner.
     button.titleLabel.numberOfLines = 2;
+    button.titleLabel.lineBreakMode = NSLineBreakByWordWrapping;
     button.titleLabel.textAlignment = NSTextAlignmentCenter;
-    button.titleLabel.adjustsFontSizeToFitWidth = YES;
-    button.titleLabel.minimumScaleFactor = 0.72;
-    button.layer.cornerRadius = 0.0;
-    button.layer.borderWidth = 2.0;
-    button.layer.borderColor = NCLRBorder().CGColor;
-    // A hard offset shadow is the block on the ground, not a glow.
-    button.layer.shadowColor = UIColor.blackColor.CGColor;
-    button.layer.shadowOpacity = 0.45;
-    button.layer.shadowRadius = 0.0;
-    button.layer.shadowOffset = CGSizeMake(0.0, 3.0);
+    button.titleLabel.adjustsFontSizeToFitWidth = NO;
+    button.layer.cornerRadius = 12.0;
+    button.layer.cornerCurve = kCACornerCurveContinuous;
+    button.layer.borderWidth = 1.0;
+    button.clipsToBounds = YES;
+    button.contentEdgeInsets = UIEdgeInsetsMake(6.0, 12.0, 6.0, 12.0);
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:46.0].active = YES;
     if (primary) {
         [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
         button.backgroundColor = NCLRAccent();
+        button.layer.borderColor = [NCLRAccent() colorWithAlphaComponent:0.9].CGColor;
         [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateDisabled];
     } else {
         [button setTitleColor:NCLRColor(0.94, 0.94, 0.94, 1.0) forState:UIControlStateNormal];
         button.backgroundColor = NCLRRaisedSurface();
+        button.layer.borderColor = NCLRBorder().CGColor;
     }
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
@@ -4615,8 +4592,11 @@ static char NCLRUpdateURLKey;
     heroEyebrow.textColor = NCLRAccent();
     NSString *heroTitleText = selected.name ?: @"Minecraft 26.3";
     UILabel *heroTitle = [self label:heroTitleText
-                                size:28.0 weight:UIFontWeightBold
+                                size:26.0 weight:UIFontWeightBold
                                color:NCLRColor(1.0, 1.0, 1.0, 1.0)];
+    heroTitle.numberOfLines = 2;
+    heroTitle.minimumScaleFactor = 0.8;
+    heroTitle.adjustsFontSizeToFitWidth = YES;
     NSString *gameText = selected.gameVersion ?: @"26.3";
     NSString *loaderText = selected.loader ?: @"Vanilla";
     NSString *stateText = selected.installed ? NCLRL(@"已安装") : NCLRL(@"配置文件");
@@ -4641,7 +4621,7 @@ static char NCLRUpdateURLKey;
     UIStackView *heroStack = [[UIStackView alloc] initWithArrangedSubviews:
         @[heroEyebrow, heroTitle, heroDetail, launch, self.launchProgress, hint, self.cancelLaunchDownload]];
     heroStack.axis = UILayoutConstraintAxisVertical;
-    heroStack.spacing = 8.0;
+    heroStack.spacing = 10.0;
     heroStack.translatesAutoresizingMaskIntoConstraints = NO;
     UIView *stagePanel = [UIView new];
     stagePanel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -4683,8 +4663,9 @@ static char NCLRUpdateURLKey;
         [stagePanel.trailingAnchor constraintEqualToAnchor:hero.trailingAnchor constant:-12],
         [stagePanel.topAnchor constraintEqualToAnchor:hero.topAnchor constant:12],
         [stagePanel.bottomAnchor constraintEqualToAnchor:hero.bottomAnchor constant:-12],
-        [stagePanel.widthAnchor constraintEqualToAnchor:hero.widthAnchor multiplier:0.41],
-        [stagePanel.heightAnchor constraintGreaterThanOrEqualToConstant:204],
+        [stagePanel.widthAnchor constraintEqualToAnchor:hero.widthAnchor multiplier:0.37],
+        [stagePanel.widthAnchor constraintGreaterThanOrEqualToConstant:150],
+        [stagePanel.heightAnchor constraintGreaterThanOrEqualToConstant:196],
         [orbit.centerXAnchor constraintEqualToAnchor:stagePanel.centerXAnchor],
         [orbit.centerYAnchor constraintEqualToAnchor:stagePanel.centerYAnchor constant:-6],
         [orbit.widthAnchor constraintEqualToAnchor:stagePanel.widthAnchor multiplier:0.76],
@@ -4717,7 +4698,7 @@ static char NCLRUpdateURLKey;
     }
     [self.stack addArrangedSubview:hero];
 
-    // The dashboard replaces a single maintenance button with the four tools a
+    // The dashboard replaces a single maintenance button with the tools a
     // broken install actually needs, each one tap from the lobby.
     UIView *quickCard = [self card];
     UILabel *quickEyebrow = [self eyebrow:NCLRL(@"快捷操作")];
@@ -9229,6 +9210,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
 @property (nonatomic, strong) UISwitch *mouseInvertXSwitch;
 @property (nonatomic, strong) UISwitch *mouseInvertYSwitch;
 @property (nonatomic, strong) UISwitch *mouseSwapAxesSwitch;
+@property (nonatomic, strong) UISwitch *hidePointerDotSwitch;
 @property (nonatomic, strong) UISlider *mouseSensitivitySlider;
 @property (nonatomic, strong) UILabel *mouseSensitivityValue;
 @property (nonatomic, strong) UILabel *gyroValue;
@@ -9641,6 +9623,20 @@ static NSString *NCLRControlProfileIndexPath(void) {
                                              label:NCLRL(@"反转 Y 轴（上下）")];
     self.mouseSwapAxesSwitch = [self mouseAxisSwitch:NCLRInputPreferences.shared.mouseSwapAxes
                                               label:NCLRL(@"交换 X / Y 轴")];
+    UISwitch *autoKeyboard = [[UISwitch alloc] init];
+    autoKeyboard.on = NCLRAutoKeyboardEnabled();
+    autoKeyboard.onTintColor = NCLRAccent();
+    autoKeyboard.accessibilityLabel = NCLRL(@"自动弹出键盘");
+    [autoKeyboard addTarget:self action:@selector(autoKeyboardChanged:)
+           forControlEvents:UIControlEventValueChanged];
+    UISwitch *pointerDot = [[UISwitch alloc] init];
+    pointerDot.on = !NCLRInputPreferences.shared.hidePointerDot;
+    pointerDot.onTintColor = NCLRAccent();
+    pointerDot.accessibilityLabel = NCLRL(@"显示指针圆点");
+    [pointerDot addTarget:self action:@selector(pointerDotChanged:)
+         forControlEvents:UIControlEventValueChanged];
+    self.hidePointerDotSwitch = pointerDot;
+    UIStackView *pointerRow = [self mouseAxisRow:pointerDot];
     UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[
         header,
         hint,
@@ -9648,6 +9644,8 @@ static NSString *NCLRControlProfileIndexPath(void) {
         [self mouseAxisRow:self.mouseInvertXSwitch],
         [self mouseAxisRow:self.mouseInvertYSwitch],
         [self mouseAxisRow:self.mouseSwapAxesSwitch],
+        pointerRow,
+        [self mouseAxisRow:autoKeyboard],
     ]];
     content.axis = UILayoutConstraintAxisVertical;
     content.spacing = 5;
@@ -9690,6 +9688,15 @@ static NSString *NCLRControlProfileIndexPath(void) {
     input.mouseInvertY = self.mouseInvertYSwitch.on;
     input.mouseSwapAxes = self.mouseSwapAxesSwitch.on;
     [input save];
+}
+
+- (void)pointerDotChanged:(UISwitch *)sender {
+    NCLRInputPreferences.shared.hidePointerDot = !sender.on;
+    [NCLRInputPreferences.shared save];
+}
+
+- (void)autoKeyboardChanged:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"nclr.autoKeyboard"];
 }
 
 - (void)mouseSensitivityChanged:(UISlider *)sender {
@@ -12492,15 +12499,14 @@ static CIContext *NCLRTransitionCIContext(void) {
 @implementation NCLRRootController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // The canvas is a stone tile, the same flat grain the game's blocks have.
-    self.view.backgroundColor = NCLRBlockCanvasColor();
-    // Vertical shading only: the top and bottom of the screen sit in shadow,
-    // which is how the game's GUI frames a menu.
+    self.view.backgroundColor = NCLRCanvas();
+    // A soft vertical shade instead of a stone tile: the page sits under a
+    // quiet gradient and the cards carry the structure.
     CAGradientLayer *backdrop = [CAGradientLayer layer];
     backdrop.colors = @[
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.38 : 0.14].CGColor,
+        (__bridge id)[UIColor colorWithWhite:1.0 alpha:NCLRDarkMode ? 0.035 : 0.60].CGColor,
         (__bridge id)[UIColor clearColor].CGColor,
-        (__bridge id)[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.48 : 0.18].CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.20 : 0.05].CGColor,
     ];
     backdrop.locations = @[@0.0, @0.55, @1.0];
     backdrop.startPoint = CGPointMake(0.5, 0.0);
@@ -12512,8 +12518,7 @@ static CIContext *NCLRTransitionCIContext(void) {
     self.sidebar.translatesAutoresizingMaskIntoConstraints = NO;
     self.sidebar.backgroundColor = NCLRBlockCanvasColor();
     self.sidebar.clipsToBounds = YES;
-    // The sidebar is a separate block panel: a hard edge keeps the two halves
-    // of the screen apart the way a GUI frame does.
+    // The sidebar is a separate surface with a hairline seam.
     UIView *sidebarEdge = [[UIView alloc] init];
     sidebarEdge.translatesAutoresizingMaskIntoConstraints = NO;
     sidebarEdge.backgroundColor = NCLRBorder();
@@ -12524,7 +12529,7 @@ static CIContext *NCLRTransitionCIContext(void) {
         [sidebarEdge.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor],
         [sidebarEdge.topAnchor constraintEqualToAnchor:self.sidebar.topAnchor],
         [sidebarEdge.bottomAnchor constraintEqualToAnchor:self.sidebar.bottomAnchor],
-        [sidebarEdge.widthAnchor constraintEqualToConstant:3.0],
+        [sidebarEdge.widthAnchor constraintEqualToConstant:1.0],
     ]];
 
     self.content = [[UIView alloc] init];
@@ -12536,7 +12541,7 @@ static CIContext *NCLRTransitionCIContext(void) {
         [self.sidebar.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.sidebar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         self.sidebarWidth,
-        [self.content.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor constant:3.0],
+        [self.content.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor constant:1.0],
         [self.content.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.content.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.content.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
@@ -12676,10 +12681,10 @@ static CIContext *NCLRTransitionCIContext(void) {
     CGRect bounds = self.view.bounds;
     BOOL compactAccount = self.page == NCLRAccountPage && CGRectGetWidth(bounds) < 480;
     self.sidebar.hidden = compactAccount;
-    // The rail follows the screen instead of three fixed widths: 148 pt on a
-    // small phone in landscape, up to 240 pt on an iPad Pro. The content column
-    // keeps the rest, so no page ever has to scroll sideways on a narrow phone.
-    CGFloat width = MIN(240.0, MAX(148.0, CGRectGetWidth(bounds) * 0.21));
+    // The rail follows the screen instead of three fixed widths: 176 pt is the
+    // smallest width where a label fits on one line, up to 260 pt on an iPad
+    // Pro. The content column keeps the rest, so no page scrolls sideways.
+    CGFloat width = MIN(260.0, MAX(176.0, CGRectGetWidth(bounds) * 0.22));
     if (compactAccount) width = 0.0;
     if (self.sidebarWidth.constant != width) self.sidebarWidth.constant = width;
     if ([self.currentPageController isKindOfClass:NCLRAccountController.class]) {
@@ -13195,6 +13200,10 @@ static UIWindow *NCLRIMEKeyWindow(void) {
 
 static void NCLRTextInputBeginHook(void) {
     NCLRLog(@"IME: begin hook invoked");
+    if (!NCLRAutoKeyboardEnabled()) {
+        NCLRLog(@"IME: begin skipped, automatic keyboard is off");
+        return;
+    }
     dispatch_async(dispatch_get_main_queue(), ^{
         NCLRLog(@"IME: begin (async) calling NCLRTextInput begin");
         [[NCLRTextInput shared] begin];
@@ -13224,38 +13233,16 @@ static void NCLRTextInputEndHook(void) {
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     NCLRInstallStartupDiagnostics();
     horizon_ios_set_text_input_hooks(NCLRTextInputBeginHook, NCLRTextInputEndHook);
-    // When the IPA is updated without deleting the old data folder, stale
-    // extracted resources (horizon-client/) and touchpad config from the
-    // previous build can make touch input stop registering entirely. Drop
-    // those derived files whenever the build number changes so they are
-    // rebuilt from the freshly shipped ship.hzr3, matching a clean install.
+    // Updating the IPA no longer re-runs resource preparation. The prepared
+    // tree, the touch layouts and the input preferences are the player's; a
+    // new build keeps them instead of deleting and rebuilding everything on
+    // first launch. Only the build number is recorded, so a migration can tell
+    // builds apart later.
     {
         NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
         NSString *current = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"";
-        NSString *last = [defaults stringForKey:@"NCLRLastBuildVersion"] ?: @"";
-        if (![current isEqualToString:last]) {
-            NSFileManager *files = [NSFileManager defaultManager];
-            NSString *resources = [NCLRDocuments() stringByAppendingPathComponent:@"horizon-client"];
-            [files removeItemAtPath:resources error:nil];
-            [files removeItemAtPath:NCLRTouchpadPath() error:nil];
-            // Stale touch/control mapping from the previous build can also
-            // break input, so drop it and let it regenerate.
-            [files removeItemAtPath:[NCLRDocuments() stringByAppendingPathComponent:@"keymap.json"] error:nil];
-            // An imported ship.hzr3 in Documents wins over the one shipped in
-            // the IPA. On update it is stale and would rebuild the same broken
-            // resources, so drop it and use the freshly shipped bundle.
-            [files removeItemAtPath:[NCLRDocuments() stringByAppendingPathComponent:@"ship.hzr3"] error:nil];
-            // Stale diagnostic/flag files from a previous build can also
-            // disable the touch bridge or change input behaviour.
-            for (NSString *flag in @[@"disable-touch-bridge.txt", @"force-touch-bridge.txt",
-                                     @"pointer-api-on-iphone.txt", @"nclr-wasm-refusals.txt"]) {
-                [files removeItemAtPath:[NCLRDocuments() stringByAppendingPathComponent:flag] error:nil];
-            }
-            // Reset persisted touch/input preferences so a stale selection
-            // from the old build cannot break the new one.
-            [defaults removeObjectForKey:NCLRTouchControllerPreference];
+        if (current.length > 0) {
             [defaults setObject:current forKey:@"NCLRLastBuildVersion"];
-            [defaults synchronize];
         }
     }
     // A call or Siri interrupts the mixable session; when the system says the

@@ -122,7 +122,7 @@ private struct NCLRSidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             brand
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 12)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
                 .background {
@@ -194,26 +194,27 @@ private struct NCLRSidebarView: View {
                         .scaledToFit()
                 } else {
                     Text("K")
-                        .font(.system(size: 22, weight: .bold, design: .monospaced))
+                        .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(palette.accent)
                 }
             }
-            .frame(width: 34, height: 34)
-            .padding(3)
-            .border(palette.accent.opacity(0.7), width: 2)
+            .frame(width: 38, height: 38)
+            .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Ktan")
-                    .font(.system(size: 22, weight: .bold, design: .monospaced))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Ktan Launcher")
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(palette.selectedForeground)
-                Text("LAUNCHER")
-                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                    .tracking(2.0)
-                    .foregroundStyle(palette.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(L("Minecraft Java"))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(palette.foreground)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ktan Launcher")
     }
@@ -224,24 +225,30 @@ private struct NCLRSidebarView: View {
         return Button {
             selectionHandler(page)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 20, weight: .bold))
-                    .frame(width: 24)
-                // Monospaced block text; long Turkish labels wrap instead of
-                // being cut off when the rail is narrow.
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 22)
+                    .foregroundStyle(selected ? palette.accent : palette.foreground)
+                // One line, shrinking slightly on a narrow rail: a label never
+                // breaks into single letters again.
                 Text(item.title)
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .allowsTightening(true)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? palette.selectedForeground : palette.foreground)
             .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(palette.selection)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .anchorPreference(key: NCLRSidebarRowBounds.self, value: .bounds) { [page: $0] }
         .accessibilityLabel(item.title)
@@ -259,7 +266,7 @@ private struct NCLRSidebarView: View {
                         Image(uiImage: image).resizable().interpolation(.none).scaledToFit()
                     } else {
                         Text(state.account.name == L("未登录") ? "K" : String(state.account.name.prefix(1)))
-                            .font(.system(size: 15, weight: .bold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(palette.accent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(palette.accent.opacity(0.16), ignoresSafeAreaEdges: [])
@@ -271,13 +278,14 @@ private struct NCLRSidebarView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(state.account.name)
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.selectedForeground)
                     Text(state.account.detail)
-                        .font(.system(size: 10, weight: .regular, design: .monospaced))
+                        .font(.system(size: 10, weight: .regular))
                         .foregroundStyle(palette.foreground)
                 }
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 10)
@@ -285,10 +293,11 @@ private struct NCLRSidebarView: View {
             .frame(minHeight: 52)
             .background {
                 if state.selectedPage == accountPage {
-                    Rectangle().fill(palette.selection)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(palette.selection)
                 }
             }
-            .contentShape(Rectangle())
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .accessibilityLabel("\(state.account.name)，\(state.account.detail)")
         .accessibilityHint(L("管理账号"))
@@ -320,8 +329,8 @@ private final class NCLRSidebarSelectionView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         highlight.name = "nclr.sidebar.selection"
-        // Square selection: the GUI has no rounded corners.
-        highlight.cornerRadius = 0
+        highlight.cornerRadius = 10
+        highlight.cornerCurve = .continuous
         layer.addSublayer(highlight)
     }
 
