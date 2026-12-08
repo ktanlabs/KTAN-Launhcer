@@ -190,23 +190,25 @@ private struct NCLRSidebarView: View {
                 if let logo = UIImage(named: "BrandIcon") {
                     Image(uiImage: logo)
                         .resizable()
+                        .interpolation(.none)
                         .scaledToFit()
-                        .shadow(color: palette.accent.opacity(0.45), radius: 7)
                 } else {
                     Text("K")
-                        .font(.title2.bold())
+                        .font(.system(size: 22, weight: .bold, design: .monospaced))
                         .foregroundStyle(palette.accent)
                 }
             }
-            .frame(width: 38, height: 38)
+            .frame(width: 34, height: 34)
+            .padding(3)
+            .border(palette.accent.opacity(0.7), width: 2)
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("Ktan")
-                    .font(.system(size: 23, weight: .bold))
+                    .font(.system(size: 22, weight: .bold, design: .monospaced))
                     .foregroundStyle(palette.selectedForeground)
                 Text("LAUNCHER")
-                    .font(.system(size: 8, weight: .bold))
-                    .tracking(2.4)
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                    .tracking(2.0)
                     .foregroundStyle(palette.accent)
             }
             Spacer(minLength: 0)
@@ -222,20 +224,23 @@ private struct NCLRSidebarView: View {
         return Button {
             selectionHandler(page)
         } label: {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 Image(systemName: item.symbol)
-                    .font(.system(size: 22, weight: .semibold))
-                    .frame(width: 26)
+                    .font(.system(size: 20, weight: .bold))
+                    .frame(width: 24)
+                // Monospaced block text; long Turkish labels wrap instead of
+                // being cut off when the rail is narrow.
                 Text(item.title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .lineLimit(2)
+                    .minimumScaleFactor(0.75)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
             .foregroundStyle(selected ? palette.selectedForeground : palette.foreground)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .contentShape(Rectangle())
         }
         .anchorPreference(key: NCLRSidebarRowBounds.self, value: .bounds) { [page: $0] }
@@ -264,12 +269,12 @@ private struct NCLRSidebarView: View {
                 .clipped()
                 .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(state.account.name)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(palette.selectedForeground)
                     Text(state.account.detail)
-                        .font(.caption2)
+                        .font(.system(size: 10, weight: .regular, design: .monospaced))
                         .foregroundStyle(palette.foreground)
                 }
                 .lineLimit(1)
@@ -280,8 +285,7 @@ private struct NCLRSidebarView: View {
             .frame(minHeight: 52)
             .background {
                 if state.selectedPage == accountPage {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(palette.selection)
+                    Rectangle().fill(palette.selection)
                 }
             }
             .contentShape(Rectangle())
@@ -316,8 +320,8 @@ private final class NCLRSidebarSelectionView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         highlight.name = "nclr.sidebar.selection"
-        highlight.cornerRadius = 11
-        highlight.cornerCurve = .continuous
+        // Square selection: the GUI has no rounded corners.
+        highlight.cornerRadius = 0
         layer.addSublayer(highlight)
     }
 

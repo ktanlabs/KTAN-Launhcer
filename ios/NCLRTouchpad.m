@@ -737,11 +737,13 @@ static NSString *NCLRTouchpadRecordLabel(NSString *scene, NCLRTouchpadRecord *re
 static void NCLRTouchpadDrawLabel(NSString *label, CGRect bounds, BOOL overArt, CGFloat alpha) {
     if (label.length == 0 || bounds.size.width < 8 || bounds.size.height < 8) return;
     CGFloat size = MIN(MAX(bounds.size.height * 0.40, 9), 18);
-    UIFont *font = [UIFont systemFontOfSize:size weight:UIFontWeightSemibold];
+    // The in-game touch labels use the same block type as the launcher.
+    UIFont *font = [UIFont monospacedSystemFontOfSize:size weight:UIFontWeightBold];
     CGFloat available = bounds.size.width - 6;
     CGFloat measured = [label sizeWithAttributes:@{NSFontAttributeName: font}].width;
     if (measured > available) {
-        font = [UIFont systemFontOfSize:MAX(6, size * available / measured) weight:UIFontWeightSemibold];
+        font = [UIFont monospacedSystemFontOfSize:MAX(6, size * available / measured)
+                                          weight:UIFontWeightBold];
     }
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
     paragraph.alignment = NSTextAlignmentCenter;

@@ -496,37 +496,39 @@ static UIColor *NCLRColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r green:g blue:b alpha:a];
 }
 
+// The launcher palette is a Minecraft GUI palette: grey stone panels with a
+// hard dark border, stone buttons and a grass-green accent for the primary
+// action. Every surface is flat and square; the depth comes from the border and
+// the hard drop shadow, not from gradients or rounded corners.
 static UIColor *NCLRSurface(void) {
-    // Classic iOS: white glossy cards on a linen canvas.
-    return NCLRDarkMode ? [UIColor colorWithRed:0.10 green:0.11 blue:0.14 alpha:1]
-                        : [UIColor colorWithRed:1.0 green:1.0 blue:1.0 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.278 green:0.278 blue:0.302 alpha:1]
+                        : [UIColor colorWithRed:0.776 green:0.776 blue:0.776 alpha:1];
 }
 
 static UIColor *NCLRCanvas(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.05 green:0.06 blue:0.09 alpha:1]
-                        : [UIColor colorWithRed:0.92 green:0.91 blue:0.89 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.165 green:0.165 blue:0.184 alpha:1]
+                        : [UIColor colorWithRed:0.741 green:0.741 blue:0.725 alpha:1];
 }
 
 static UIColor *NCLRSunkenSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.04 green:0.05 blue:0.08 alpha:1]
-                        : [UIColor colorWithRed:0.88 green:0.87 blue:0.85 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.118 green:0.118 blue:0.133 alpha:1]
+                        : [UIColor colorWithRed:0.545 green:0.545 blue:0.545 alpha:1];
 }
 
 static UIColor *NCLRRaisedSurface(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.13 green:0.14 blue:0.18 alpha:1]
-                        : [UIColor colorWithRed:0.96 green:0.96 blue:0.95 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.369 green:0.369 blue:0.396 alpha:1]
+                        : [UIColor colorWithRed:0.851 green:0.851 blue:0.851 alpha:1];
 }
 
 static UIColor *NCLRBorder(void) {
-    return NCLRDarkMode ? [UIColor colorWithRed:0.055 green:0.070 blue:0.094 alpha:1]
-                        : [UIColor colorWithRed:0.878 green:0.910 blue:0.945 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.047 green:0.047 blue:0.055 alpha:1]
+                        : [UIColor colorWithRed:0.204 green:0.204 blue:0.204 alpha:1];
 }
 
-/// The icon's brightest gradient stop (#7FC4F9); its glow is the same blue.
+/// Grass green: the primary action carries the block the game is named after.
 static UIColor *NCLRAccent(void) {
-    // Classic iOS glossy blue.
-    return NCLRDarkMode ? [UIColor colorWithRed:0.35 green:0.65 blue:1.0 alpha:1]
-                        : [UIColor colorWithRed:0.12 green:0.47 blue:0.95 alpha:1];
+    return NCLRDarkMode ? [UIColor colorWithRed:0.427 green:0.729 blue:0.239 alpha:1]
+                        : [UIColor colorWithRed:0.290 green:0.541 blue:0.137 alpha:1];
 }
 
 /// A dimmer accent for glows and outlines that must not shout.
@@ -547,6 +549,65 @@ static UIColor *NCLRSidebarSelectedForeground(void) {
 static UIColor *NCLRSidebarUnselectedForeground(void) {
     return NCLRDarkMode ? [UIColor colorWithWhite:0.68 alpha:1.0]
                         : [UIColor colorWithWhite:0.46 alpha:1.0];
+}
+
+/// The launcher's type: the system monospaced face everywhere, so headings and
+/// buttons read as block text instead of the rounded platform font. No font
+/// file has to ship with the IPA.
+static UIFont *NCLRPixelFont(CGFloat size, UIFontWeight weight) {
+    UIFont *monospaced = [UIFont monospacedSystemFontOfSize:size weight:weight];
+    UIFontDescriptor *descriptor = monospaced.fontDescriptor;
+    // Slightly condensed: long Turkish labels stay on one line more often.
+    UIFontDescriptor *condensed = [descriptor
+        fontDescriptorWithMatrix:CGAffineTransformMakeScale(0.96, 1.0)];
+    UIFont *font = condensed ? [UIFont fontWithDescriptor:condensed size:size] : monospaced;
+    return font ?: monospaced;
+}
+
+/// A 16×16 stone tile drawn once, used as the canvas pattern. Blocks in the
+/// game are flat colour plus a little grain; the pattern gives the launcher the
+/// same grain without an image asset.
+static UIColor *NCLRBlockCanvasColor(void) {
+    static UIImage *dark;
+    static UIImage *light;
+    if (NCLRDarkMode ? dark != nil : light != nil) {
+        return [UIColor colorWithPatternImage:NCLRDarkMode ? dark : light];
+    }
+    CGFloat scale = UIScreen.mainScreen.scale > 0.0 ? UIScreen.mainScreen.scale : 2.0;
+    CGSize tile = CGSizeMake(16.0, 16.0);
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.scale = scale;
+    format.opaque = YES;
+    UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:tile format:format]
+        imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            CGContextRef cg = context.CGContext;
+            UIColor *base = NCLRDarkMode
+                ? [UIColor colorWithRed:0.180 green:0.180 blue:0.196 alpha:1.0]
+                : [UIColor colorWithRed:0.741 green:0.741 blue:0.725 alpha:1.0];
+            [base setFill];
+            CGContextFillRect(cg, CGRectMake(0.0, 0.0, tile.width, tile.height));
+            // Deterministic specks: the same tile on every launch and device.
+            uint32_t seed = NCLRDarkMode ? 0x9E3779B9u : 0x85EBCA6Bu;
+            CGFloat strength = NCLRDarkMode ? 0.10 : 0.06;
+            for (NSUInteger index = 0; index < 44; index++) {
+                seed = seed * 1664525u + 1013904223u;
+                CGFloat x = (CGFloat)((seed >> 8) % 16u);
+                seed = seed * 1664525u + 1013904223u;
+                CGFloat y = (CGFloat)((seed >> 8) % 16u);
+                BOOL lighter = ((seed >> 4) & 1u) == 1u;
+                UIColor *speck = lighter
+                    ? [UIColor colorWithWhite:1.0 alpha:strength]
+                    : [UIColor colorWithWhite:0.0 alpha:strength + 0.04];
+                [speck setFill];
+                CGContextFillRect(cg, CGRectMake(x, y, 1.0, 1.0));
+            }
+            // A one-pixel darker seam around the tile reads as a block edge.
+            [[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.12 : 0.06] setFill];
+            CGContextFillRect(cg, CGRectMake(0.0, tile.height - 1.0, tile.width, 1.0));
+            CGContextFillRect(cg, CGRectMake(tile.width - 1.0, 0.0, 1.0, tile.height));
+        }];
+    if (NCLRDarkMode) dark = image; else light = image;
+    return [UIColor colorWithPatternImage:image];
 }
 
 static BOOL NCLRTokenExpired(NSString *token) {
@@ -1245,15 +1306,32 @@ static BOOL NCLRNeedsTouchBridge(void) {
     return enabled;
 }
 
-/// The engine's `WindowEvent::Touch` comes from this recognizer: it takes every
-/// finger before the view sees it, cancels the view's copy and injects the
-/// synthetic event through `horizon_ios_touch`. UIKit overlays such as the
-/// shell's IME text view are left alone.
-@interface NCLRTouchForwarder : UIGestureRecognizer <UIGestureRecognizerDelegate>
+/// The overlay window that carries the touch layer. It must never become key:
+/// the engine reads a resigned key window as "the game lost focus" and stops
+/// treating fingers as input. The device log showed the overlay and the game
+/// window trading key status roughly every second while every tap after the
+/// first one vanished.
+@interface NCLROverlayWindow : UIWindow
+@end
+
+@implementation NCLROverlayWindow
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeFocused { return NO; }
+@end
+
+/// The touch layer: a transparent view in the overlay window that turns every
+/// finger into a `horizon_ios_touch` event.
+///
+/// It takes touches with the plain responder methods instead of a
+/// `UIGestureRecognizer`. On iOS 27 the recognizer entered `Ended` on the first
+/// tap and then received nothing at all — the device log holds exactly one
+/// `shouldReceive` for a whole session — while a view's `touchesBegan` keeps
+/// arriving for every touch for as long as the view stays in the window.
+@interface NCLRTouchForwarder : UIView
+/// The view the engine draws into; coordinates are reported in it.
 @property (nonatomic, weak) UIView *gameView;
-@property (nonatomic, assign) NSInteger activeCount;
 /// The synthetic ids still down. UIKit can drop the end of a finger (a system
-/// edge gesture, a call banner, the recognizer being reset); every one of them
+/// edge gesture, a call banner, the view being torn down); every one of them
 /// must be cancelled or the engine keeps the touch contact's hold (mining a
 /// block forever) after the finger has gone.
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *activeTouches;
@@ -1262,6 +1340,28 @@ static BOOL NCLRNeedsTouchBridge(void) {
 @end
 
 @implementation NCLRTouchForwarder
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = UIColor.clearColor;
+        self.opaque = NO;
+        self.multipleTouchEnabled = YES;
+        self.exclusiveTouch = NO;
+        self.userInteractionEnabled = YES;
+        self.autoresizingMask =
+            UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
+    return self;
+}
+
+/// Every point inside the overlay belongs to the game, including the corners a
+/// clear root view would otherwise pass through.
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    (void)point;
+    (void)event;
+    return YES;
+}
+
 - (NSMutableSet<NSNumber *> *)activeTouches {
     if (!_activeTouches) _activeTouches = [NSMutableSet set];
     return _activeTouches;
@@ -1273,6 +1373,11 @@ static BOOL NCLRNeedsTouchBridge(void) {
     UIScreen *screen = view.window.screen ?: UIScreen.mainScreen;
     CGFloat scale = screen.scale > 0.0 ? screen.scale : 1.0;
     for (UITouch *touch in touches) {
+        // Only real fingers (and Pencil) belong to the game's touch layer. A
+        // mouse or trackpad click arrives as an indirect-pointer touch;
+        // forwarding it made the mouse fight the touch controls, so clicks
+        // became taps and looking doubled.
+        if (touch.type != UITouchTypeDirect && touch.type != UITouchTypePencil) continue;
         CGPoint point = [touch locationInView:view];
         // Winit's real touches use the UITouch pointer as their id. The high
         // bit keeps the synthetic ids apart from the cancellation events the
@@ -1285,6 +1390,14 @@ static BOOL NCLRNeedsTouchBridge(void) {
             [self.activeTouches removeObject:key];
         }
         horizon_ios_touch(touch_id, phase, point.x * scale, point.y * scale);
+        if (phase == 0) {
+            static NSInteger forwarded;
+            if (forwarded < 20) {
+                forwarded++;
+                NCLRLog(@"touch bridge: forwarded touch #%ld at %.0f,%.0f",
+                        (long)forwarded, point.x * scale, point.y * scale);
+            }
+        }
     }
 }
 
@@ -1294,114 +1407,47 @@ static BOOL NCLRNeedsTouchBridge(void) {
         horizon_ios_touch(touch_id, 3, 0.0, 0.0);
     }
     [self.activeTouches removeAllObjects];
-    self.activeCount = 0;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     static NSInteger began;
-    if (began < 3) {
+    if (began < 6) {
         began++;
         UITouch *first = touches.anyObject;
         NCLRLog(@"touch bridge: began view=%@ window=%@ key=%d",
                 first ? NSStringFromClass(first.view.class) : @"none",
                 first ? NSStringFromClass(first.window.class) : @"none",
-                self.view.window.isKeyWindow);
+                self.window.isKeyWindow);
     }
-    UIView *view = self.gameView;
-    UIWindow *window = view.window;
-    if (!view) {
-        // Never cancel a finger we cannot replace.
-        self.cancelsTouchesInView = NO;
-        [self setState:UIGestureRecognizerStateFailed];
-        NCLRLog(@"touch bridge: dropped a touch (no target)");
-        return;
-    }
-    // Keep this NO: cancelling touches in the view when the recognizer
-    // recognizes made UIKit drop an already-down finger (the walk joystick)
-    // the moment a second finger (jump) landed, so walking stopped.
-    self.cancelsTouchesInView = NO;
     [self forwardTouches:touches phase:0];
-    // Count the live set instead of a running tally: a start UIKit repeated or
-    // a lift that never came must not leave the recognizer believing a finger
-    // is still down after the last one left.
-    self.activeCount = (NSInteger)self.activeTouches.count;
     // Restore the key window only after the press is delivered. Making a window
-    // key in the middle of `touchesBegan` re-focuses the scene, and UIKit can
-    // cancel the very finger this gesture recognizer just claimed, so every tap
-    // arrived as start-then-cancel and hit nothing.
-    if (window && !window.isKeyWindow && !NCLRIMEActive()) {
+    // key in the middle of the press re-focuses the scene, and UIKit can cancel
+    // the very touch that just started, so every tap arrived as start-then-end
+    // and hit nothing.
+    UIWindow *gameWindow = self.gameView.window;
+    if (gameWindow && !gameWindow.isKeyWindow && !NCLRIMEActive()) {
         NCLRLog(@"touch bridge: touchesBegan makeKeyWindow on %@ (was not key)",
-                NSStringFromClass(window.class));
-        [window makeKeyWindow];
+                NSStringFromClass(gameWindow.class));
+        [gameWindow makeKeyWindow];
     }
-    [self setState:self.state == UIGestureRecognizerStatePossible
-        ? UIGestureRecognizerStateBegan
-        : UIGestureRecognizerStateChanged];
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     [self forwardTouches:touches phase:1];
-    [self setState:UIGestureRecognizerStateChanged];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     [self forwardTouches:touches phase:2];
-    self.activeCount = (NSInteger)self.activeTouches.count;
-    if (self.activeCount <= 0) {
-        self.activeCount = 0;
-        [self setState:UIGestureRecognizerStateEnded];
-    }
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
     [self forwardTouches:touches phase:3];
-    self.activeCount = (NSInteger)self.activeTouches.count;
-    if (self.activeCount <= 0) {
-        self.activeCount = 0;
-        [self setState:UIGestureRecognizerStateCancelled];
-    }
 }
 
-- (void)reset {
-    // Every forwarded finger must be cancelled: a hold (mining, eating) that
-    // never saw its end would otherwise keep the button down after the finger
-    // is gone. UIKit calls this when the recognizer ends or is torn down.
-    [self cancelActiveTouches];
-    [super reset];
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
-       shouldReceiveTouch:(UITouch *)touch {
-    (void)gestureRecognizer;
-    static NSInteger asked;
-    if (asked < 6) {
-        asked++;
-        NCLRLog(@"touch bridge: shouldReceive view=%@ window=%@ type=%ld",
-                NSStringFromClass(touch.view.class),
-                NSStringFromClass(touch.window.class),
-                (long)touch.type);
-    }
-    // Only real fingers (and Pencil) belong to the touch layer. A mouse or
-    // trackpad click arrives as an indirect-pointer touch; forwarding it made
-    // the mouse fight the touch controls: clicks became taps and look doubled.
-    if (touch.type != UITouchTypeDirect && touch.type != UITouchTypePencil) {
-        return NO;
-    }
-    if ([touch.view isKindOfClass:UITextView.class]) return NO;
-    if ([touch.view isKindOfClass:UITextField.class]) return NO;
-    return YES;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer
-    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    (void)gestureRecognizer;
-    (void)other;
-    return YES;
-}
 @end
 
 @interface NCLRHardwareInput : NSObject
@@ -1741,9 +1787,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
     if (self.touchForwarder) {
         // A finger still down when the bridge goes away (Quit Game, the window
         // being replaced) would otherwise stay held in the engine: cancel it
-        // first, then remove the recognizer.
+        // first, then take the touch layer out of the hierarchy.
         [self.touchForwarder cancelActiveTouches];
-        [self.touchForwarder.view removeGestureRecognizer:self.touchForwarder];
+        [self.touchForwarder removeFromSuperview];
         self.touchForwarder = nil;
     }
     self.touchForwarderWindow = nil;
@@ -1800,7 +1846,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
         NCLRLog(@"touch bridge: creating overlay window (existing=%@ sceneMatch=%d)",
                 overlay ? @"yes" : @"nil", overlay && overlay.windowScene == window.windowScene);
         [self retireTouchOverlaysExcept:nil];
-        overlay = [[UIWindow alloc] initWithWindowScene:window.windowScene];
+        // NCLROverlayWindow refuses key status: an overlay that can become key
+        // stole focus from the game window whenever UIKit re-keyed the scene.
+        overlay = [[NCLROverlayWindow alloc] initWithWindowScene:window.windowScene];
         overlay.windowLevel = UIWindowLevelNormal + 1;
         overlay.backgroundColor = UIColor.clearColor;
         UIViewController *root = [[UIViewController alloc] init];
@@ -1819,29 +1867,26 @@ static BOOL NCLRNeedsTouchBridge(void) {
         [window makeKeyWindow];
         NCLRLog(@"touch bridge: made the game window key");
     }
+    UIView *overlayRoot = overlay.rootViewController.view;
     if (self.touchForwarder && self.touchForwarderWindow == window &&
-        self.touchForwarder.view == overlay) {
+        self.touchForwarder.superview == overlayRoot && self.touchForwarder.window == overlay) {
         NCLRLog(@"touch bridge: reusing existing bridge (no rebuild)");
         self.touchForwarder.gameView = game ?: overlay;
+        self.touchForwarder.frame = overlayRoot.bounds;
         return;
     }
     NCLRLog(@"touch bridge: REBUILDING bridge (forwarder=%@ sameWindow=%d sameView=%d)",
             self.touchForwarder ? @"yes" : @"no",
-            self.touchForwarderWindow == window, self.touchForwarder && self.touchForwarder.view == overlay);
+            self.touchForwarderWindow == window,
+            self.touchForwarder && self.touchForwarder.window == overlay);
     [self removeTouchBridge];
     self.touchOverlayWindow.hidden = NO;
+    // The touch layer is a plain view: it keeps receiving `touchesBegan` for
+    // every finger, where a gesture recognizer stopped after the first tap.
     NCLRTouchForwarder *forwarder =
-        [[NCLRTouchForwarder alloc] initWithTarget:nil action:nil];
+        [[NCLRTouchForwarder alloc] initWithFrame:overlayRoot.bounds];
     forwarder.gameView = game ?: overlay;
-    forwarder.cancelsTouchesInView = NO;
-    // Delay the view's own copy until this recognizer fails, and it never
-    // fails: it enters Began on the first touch. Without the delay the winit
-    // view also got `touchesBegan` before the cancellation arrived, so one tap
-    // was delivered twice.
-    forwarder.delaysTouchesBegan = YES;
-    forwarder.delaysTouchesEnded = NO;
-    forwarder.delegate = forwarder;
-    [overlay addGestureRecognizer:forwarder];
+    [overlayRoot addSubview:forwarder];
     self.touchForwarder = forwarder;
     self.touchForwarderWindow = window;
     if (!self.touchBridgeLogged) {
@@ -4204,7 +4249,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     UILabel *label = [[UILabel alloc] init];
     label.text = text;
     label.textColor = color;
-    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.font = NCLRPixelFont(size, weight);
     label.numberOfLines = 0;
     label.translatesAutoresizingMaskIntoConstraints = NO;
     return label;
@@ -4223,30 +4268,51 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     UIView *card = [[UIView alloc] init];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = NCLRSurface();
-    card.layer.cornerRadius = 12.0;
-    // Classic iOS: light gray hairline instead of brand-blue rule.
-    card.layer.borderWidth = 1.0;
-    card.layer.borderColor = (NCLRDarkMode ? [UIColor colorWithWhite:0.22 alpha:1] : [UIColor colorWithWhite:0.82 alpha:1]).CGColor;
+    // A Minecraft GUI panel: square, a thick dark border and a hard one-pixel
+    // highlight along the top edge. No rounded corners, no soft shadow.
+    card.layer.cornerRadius = 0.0;
+    card.layer.borderWidth = 3.0;
+    card.layer.borderColor = NCLRBorder().CGColor;
     card.clipsToBounds = YES;
+    UIView *highlight = [[UIView alloc] init];
+    highlight.translatesAutoresizingMaskIntoConstraints = NO;
+    highlight.backgroundColor = [UIColor colorWithWhite:NCLRDarkMode ? 1.0 : 0.0
+                                                  alpha:NCLRDarkMode ? 0.06 : 0.04];
+    highlight.userInteractionEnabled = NO;
+    [card addSubview:highlight];
+    [NSLayoutConstraint activateConstraints:@[
+        [highlight.leadingAnchor constraintEqualToAnchor:card.leadingAnchor],
+        [highlight.trailingAnchor constraintEqualToAnchor:card.trailingAnchor],
+        [highlight.topAnchor constraintEqualToAnchor:card.topAnchor],
+        [highlight.heightAnchor constraintEqualToConstant:2.0],
+    ]];
     return card;
 }
 
 - (UIButton *)button:(NSString *)title action:(SEL)action primary:(BOOL)primary {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     [button setTitle:title forState:UIControlStateNormal];
-    button.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
-    button.layer.cornerRadius = 8.0;
+    button.titleLabel.font = NCLRPixelFont(15.0, UIFontWeightBold);
+    // Long Turkish labels are wider than the Chinese ones they replaced; they
+    // are allowed to wrap instead of running past the button's edge.
+    button.titleLabel.numberOfLines = 2;
+    button.titleLabel.textAlignment = NSTextAlignmentCenter;
+    button.titleLabel.adjustsFontSizeToFitWidth = YES;
+    button.titleLabel.minimumScaleFactor = 0.72;
+    button.layer.cornerRadius = 0.0;
+    button.layer.borderWidth = 2.0;
+    button.layer.borderColor = NCLRBorder().CGColor;
+    // A hard offset shadow is the block on the ground, not a glow.
+    button.layer.shadowColor = UIColor.blackColor.CGColor;
+    button.layer.shadowOpacity = 0.45;
+    button.layer.shadowRadius = 0.0;
+    button.layer.shadowOffset = CGSizeMake(0.0, 3.0);
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:42.0].active = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44.0].active = YES;
     if (primary) {
-        [button setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
+        [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
         button.backgroundColor = NCLRAccent();
-        [button setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateDisabled];
-        // The primary action carries the icon's glow.
-        button.layer.shadowColor = NCLRAccent().CGColor;
-        button.layer.shadowOpacity = 0.32;
-        button.layer.shadowRadius = 14.0;
-        button.layer.shadowOffset = CGSizeMake(0.0, 5.0);
+        [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.55] forState:UIControlStateDisabled];
     } else {
         [button setTitleColor:NCLRColor(0.94, 0.94, 0.94, 1.0) forState:UIControlStateNormal];
         button.backgroundColor = NCLRRaisedSurface();
@@ -4559,7 +4625,7 @@ static char NCLRUpdateURLKey;
                                   size:11.0 weight:UIFontWeightRegular
                                  color:NCLRColor(0.64, 0.64, 0.64, 1.0)];
     UIButton *launch = [self button:NCLRL(@"启动游戏") action:@selector(launchTapped) primary:YES];
-    launch.titleLabel.font = [UIFont systemFontOfSize:17.0 weight:UIFontWeightBold];
+    launch.titleLabel.font = NCLRPixelFont(17.0, UIFontWeightBold);
     [launch.heightAnchor constraintEqualToConstant:50.0].active = YES;
     self.launchButton = launch;
     self.launchProgress = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
@@ -5340,7 +5406,7 @@ static char NCLRUpdateURLKey;
                                  color:NCLRColor(0.92, 0.92, 0.92, 1.0)];
     prepareLabel.numberOfLines = 0;
     UIButton *cancelPrepare = [self button:NCLRL(@"取消") action:@selector(cancelPrepareTapped) primary:NO];
-    cancelPrepare.titleLabel.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+    cancelPrepare.titleLabel.font = NCLRPixelFont(11.0, UIFontWeightSemibold);
     [prepare addSubview:cancelPrepare];
     UIProgressView *prepareBar = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
     prepareBar.translatesAutoresizingMaskIntoConstraints = NO;
@@ -5490,7 +5556,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
 
     UILabel *title = [[UILabel alloc] init];
     title.text = self.pageTitle ?: @"Registry";
-    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    title.font = NCLRPixelFont(22, UIFontWeightBold);
     title.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     title.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:title];
@@ -5504,7 +5570,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.text = @"Loading registry...";
-    self.statusLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    self.statusLabel.font = NCLRPixelFont(12, UIFontWeightRegular);
     self.statusLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.statusLabel];
@@ -5632,12 +5698,12 @@ static NSString *NCLRSHA256OfFile(NSString *path);
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"cell"];
     NCLRRegistryEntry *e = self.filtered[indexPath.row];
     cell.textLabel.text = [NSString stringWithFormat:@"%@  v%@", e.name, e.version];
-    cell.textLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    cell.textLabel.font = NCLRPixelFont(14, UIFontWeightSemibold);
     cell.textLabel.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@ · %lld KB\n%@",
         e.kind, e.author, e.size / 1024, e.summary];
     cell.detailTextLabel.numberOfLines = 3;
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    cell.detailTextLabel.font = NCLRPixelFont(11, UIFontWeightRegular);
     cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
     cell.backgroundColor = UIColor.clearColor;
 
@@ -5645,7 +5711,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
     BOOL busy = self.downloading[key].boolValue;
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
     [btn setTitle:busy ? @"..." : @"Download" forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    btn.titleLabel.font = NCLRPixelFont(12, UIFontWeightSemibold);
     btn.tag = indexPath.row;
     [btn addTarget:self action:@selector(downloadTapped:) forControlEvents:UIControlEventTouchUpInside];
     btn.frame = CGRectMake(0, 0, 88, 32);
@@ -6455,7 +6521,7 @@ static NSString *NCLRModrinthCount(long long value) {
 
     UILabel *title = [[UILabel alloc] init];
     title.text = self.pageTitle ?: @"Modrinth";
-    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    title.font = NCLRPixelFont(22, UIFontWeightBold);
     title.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     title.adjustsFontForContentSizeCategory = YES;
     title.translatesAutoresizingMaskIntoConstraints = NO;
@@ -6480,7 +6546,7 @@ static NSString *NCLRModrinthCount(long long value) {
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.text = NCLRL(@"正在加载 Modrinth…");
-    self.statusLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightRegular];
+    self.statusLabel.font = NCLRPixelFont(12, UIFontWeightRegular);
     self.statusLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
     self.statusLabel.numberOfLines = 0;
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -6653,7 +6719,7 @@ static NSString *NCLRModrinthCount(long long value) {
     BOOL installed = self.installed[entry.projectId].length > 0;
     BOOL busy = self.downloading[entry.projectId].boolValue;
     cell.textLabel.text = entry.title;
-    cell.textLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    cell.textLabel.font = NCLRPixelFont(14, UIFontWeightSemibold);
     cell.textLabel.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@ · %@ %@\n%@",
         entry.author.length > 0 ? entry.author : @"—",
@@ -6661,7 +6727,7 @@ static NSString *NCLRModrinthCount(long long value) {
         entry.categories.count > 0 ? [entry.categories componentsJoinedByString:@", "] : @"",
         entry.summary];
     cell.detailTextLabel.numberOfLines = 3;
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    cell.detailTextLabel.font = NCLRPixelFont(11, UIFontWeightRegular);
     cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
     cell.backgroundColor = UIColor.clearColor;
     cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@, %@", entry.title, entry.summary,
@@ -6678,7 +6744,7 @@ static NSString *NCLRModrinthCount(long long value) {
     UIButton *action = [UIButton buttonWithType:UIButtonTypeSystem];
     NSString *label = busy ? @"…" : (installed ? NCLRL(@"移除") : NCLRL(@"获取"));
     [action setTitle:label forState:UIControlStateNormal];
-    action.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    action.titleLabel.font = NCLRPixelFont(12, UIFontWeightSemibold);
     action.tag = indexPath.row;
     action.accessibilityLabel = [NSString stringWithFormat:(installed ? NCLRL(@"移除 %@") : NCLRL(@"安装 %@")), entry.title];
     [action addTarget:self action:@selector(actionTapped:) forControlEvents:UIControlEventTouchUpInside];
@@ -8229,7 +8295,7 @@ static NSString *NCLRSignalDescription(int number) {
 
     UILabel *title = [[UILabel alloc] init];
     title.text = NCLRL(@"崩溃分析");
-    title.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    title.font = NCLRPixelFont(22, UIFontWeightBold);
     title.textColor = NCLRColor(0.96, 0.96, 0.96, 1.0);
     title.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:title];
@@ -8242,7 +8308,7 @@ static NSString *NCLRSignalDescription(int number) {
     [self.view addSubview:close];
 
     self.statusLabel = [[UILabel alloc] init];
-    self.statusLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
+    self.statusLabel.font = NCLRPixelFont(11, UIFontWeightRegular);
     self.statusLabel.textColor = [UIColor colorWithWhite:0.62 alpha:1];
     self.statusLabel.numberOfLines = 0;
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
@@ -8280,7 +8346,7 @@ static NSString *NCLRSignalDescription(int number) {
 - (UILabel *)text:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color {
     UILabel *label = [[UILabel alloc] init];
     label.text = text;
-    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.font = NCLRPixelFont(size, weight);
     label.textColor = color;
     label.numberOfLines = 0;
     return label;
@@ -8427,7 +8493,7 @@ static NSString *NCLRSignalDescription(int number) {
 
     UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
     [copy setTitle:NCLRL(@"复制报告") forState:UIControlStateNormal];
-    copy.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    copy.titleLabel.font = NCLRPixelFont(14, UIFontWeightSemibold);
     [copy setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor forState:UIControlStateNormal];
     copy.backgroundColor = NCLRAccent();
     copy.layer.cornerRadius = 8.0;
@@ -8436,7 +8502,7 @@ static NSString *NCLRSignalDescription(int number) {
 
     UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
     [refresh setTitle:NCLRL(@"刷新") forState:UIControlStateNormal];
-    refresh.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    refresh.titleLabel.font = NCLRPixelFont(14, UIFontWeightSemibold);
     refresh.backgroundColor = NCLRRaisedSurface();
     refresh.layer.cornerRadius = 8.0;
     [refresh.heightAnchor constraintGreaterThanOrEqualToConstant:42.0].active = YES;
@@ -8959,13 +9025,13 @@ static NSString *NCLRControlProfileIndexPath(void) {
 
     UILabel *title = [[UILabel alloc] init];
     title.text = @"Ktan Launcher";
-    title.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBold];
+    title.font = NCLRPixelFont(30, UIFontWeightBold);
     title.textColor = NCLRColor(1.0, 1.0, 1.0, 1.0);
     title.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:title];
 
     _stepLabel = [[UILabel alloc] init];
-    _stepLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+    _stepLabel.font = NCLRPixelFont(11, UIFontWeightSemibold);
     _stepLabel.textColor = NCLRAccent();
     _stepLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_stepLabel];
@@ -8989,7 +9055,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
 
     _primary = [UIButton buttonWithType:UIButtonTypeSystem];
     [_primary setTitle:NCLRL(@"继续") forState:UIControlStateNormal];
-    _primary.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    _primary.titleLabel.font = NCLRPixelFont(17, UIFontWeightSemibold);
     [_primary setTitleColor:NCLRDarkMode ? UIColor.blackColor : UIColor.whiteColor
                    forState:UIControlStateNormal];
     _primary.backgroundColor = NCLRAccent();
@@ -9030,7 +9096,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
 - (UILabel *)text:(NSString *)text size:(CGFloat)size weight:(UIFontWeight)weight color:(UIColor *)color {
     UILabel *label = [[UILabel alloc] init];
     label.text = text;
-    label.font = [UIFont systemFontOfSize:size weight:weight];
+    label.font = NCLRPixelFont(size, weight);
     label.textColor = color;
     label.numberOfLines = 0;
     return label;
@@ -9087,7 +9153,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
         if (!prepared) {
             UIButton *prepare = [UIButton buttonWithType:UIButtonTypeSystem];
             [prepare setTitle:NCLRL(@"现在准备资源") forState:UIControlStateNormal];
-            prepare.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+            prepare.titleLabel.font = NCLRPixelFont(15, UIFontWeightSemibold);
             prepare.backgroundColor = NCLRRaisedSurface();
             prepare.layer.cornerRadius = 8.0;
             prepare.translatesAutoresizingMaskIntoConstraints = NO;
@@ -9773,7 +9839,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
     UIView *menu = [self card];
     self.menuToggle = [self button:NCLRL(@"触控设置  ▾") action:@selector(toggleMenu) primary:NO];
     self.menuToggle.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    self.menuToggle.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
+    self.menuToggle.titleLabel.font = NCLRPixelFont(14.0, UIFontWeightSemibold);
     self.sizePresetControl = [[UISegmentedControl alloc] initWithItems:@[NCLRL(@"小"), NCLRL(@"标准"), NCLRL(@"大")]];
     CGFloat currentSize = NCLRKeymap.shared.buttonSize;
     self.sizePresetControl.selectedSegmentIndex = currentSize <= 0.88 ? 0 : (currentSize >= 1.12 ? 2 : 1);
@@ -11035,7 +11101,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
             NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
             paragraph.alignment = NSTextAlignmentCenter;
             paragraph.lineBreakMode = NSLineBreakByTruncatingTail;
-            UIFont *font = [UIFont systemFontOfSize:MIN(12.0, height * 0.62) weight:UIFontWeightSemibold];
+            UIFont *font = NCLRPixelFont(MIN(12.0, height * 0.62), UIFontWeightSemibold);
             [title drawInRect:CGRectMake(left + 1, CGRectGetMidY(button) - font.lineHeight / 2,
                 width - 2, font.lineHeight) withAttributes:@{
                     NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.whiteColor,
@@ -12242,7 +12308,7 @@ static CIContext *NCLRTransitionCIContext(void) {
         self.wordmark = [[UILabel alloc] init];
         self.wordmark.translatesAutoresizingMaskIntoConstraints = NO;
         self.wordmark.text = @"Ktan";
-        self.wordmark.font = [UIFont systemFontOfSize:30.0 weight:UIFontWeightHeavy];
+        self.wordmark.font = NCLRPixelFont(30.0, UIFontWeightHeavy);
         self.wordmark.textColor = NCLRDarkMode ? [UIColor colorWithWhite:0.97 alpha:1.0]
                                                : [UIColor colorWithWhite:0.10 alpha:1.0];
         self.wordmark.textAlignment = NSTextAlignmentCenter;
@@ -12254,7 +12320,7 @@ static CIContext *NCLRTransitionCIContext(void) {
             initWithString:@"LAUNCHER · KTAN LABS"
                 attributes:@{
                     NSKernAttributeName : @2.2,
-                    NSFontAttributeName : [UIFont systemFontOfSize:9.0 weight:UIFontWeightBold],
+                    NSFontAttributeName : NCLRPixelFont(9.0, UIFontWeightBold),
                     NSForegroundColorAttributeName : NCLRAccent(),
                 }];
         self.tagline.textAlignment = NSTextAlignmentCenter;
@@ -12426,26 +12492,40 @@ static CIContext *NCLRTransitionCIContext(void) {
 @implementation NCLRRootController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = NCLRCanvas();
-    // A single diagonal sheen of the brand blue over the flat canvas: it reads
-    // as light falling across the page instead of a painted panel.
+    // The canvas is a stone tile, the same flat grain the game's blocks have.
+    self.view.backgroundColor = NCLRBlockCanvasColor();
+    // Vertical shading only: the top and bottom of the screen sit in shadow,
+    // which is how the game's GUI frames a menu.
     CAGradientLayer *backdrop = [CAGradientLayer layer];
     backdrop.colors = @[
-        (__bridge id)[NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.07 : 0.06].CGColor,
-        (__bridge id)[NCLRCanvas() colorWithAlphaComponent:0.0].CGColor,
-        (__bridge id)[NCLRAccent() colorWithAlphaComponent:NCLRDarkMode ? 0.035 : 0.04].CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.38 : 0.14].CGColor,
+        (__bridge id)[UIColor clearColor].CGColor,
+        (__bridge id)[UIColor colorWithWhite:0.0 alpha:NCLRDarkMode ? 0.48 : 0.18].CGColor,
     ];
     backdrop.locations = @[@0.0, @0.55, @1.0];
-    backdrop.startPoint = CGPointMake(0.0, 0.0);
-    backdrop.endPoint = CGPointMake(1.0, 1.0);
+    backdrop.startPoint = CGPointMake(0.5, 0.0);
+    backdrop.endPoint = CGPointMake(0.5, 1.0);
     [self.view.layer insertSublayer:backdrop atIndex:0];
     self.backdrop = backdrop;
 
     self.sidebar = [[UIView alloc] init];
     self.sidebar.translatesAutoresizingMaskIntoConstraints = NO;
-    self.sidebar.backgroundColor = NCLRCanvas();
+    self.sidebar.backgroundColor = NCLRBlockCanvasColor();
     self.sidebar.clipsToBounds = YES;
+    // The sidebar is a separate block panel: a hard edge keeps the two halves
+    // of the screen apart the way a GUI frame does.
+    UIView *sidebarEdge = [[UIView alloc] init];
+    sidebarEdge.translatesAutoresizingMaskIntoConstraints = NO;
+    sidebarEdge.backgroundColor = NCLRBorder();
+    sidebarEdge.userInteractionEnabled = NO;
     [self.view addSubview:self.sidebar];
+    [self.view addSubview:sidebarEdge];
+    [NSLayoutConstraint activateConstraints:@[
+        [sidebarEdge.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor],
+        [sidebarEdge.topAnchor constraintEqualToAnchor:self.sidebar.topAnchor],
+        [sidebarEdge.bottomAnchor constraintEqualToAnchor:self.sidebar.bottomAnchor],
+        [sidebarEdge.widthAnchor constraintEqualToConstant:3.0],
+    ]];
 
     self.content = [[UIView alloc] init];
     self.content.translatesAutoresizingMaskIntoConstraints = NO;
@@ -12456,7 +12536,7 @@ static CIContext *NCLRTransitionCIContext(void) {
         [self.sidebar.topAnchor constraintEqualToAnchor:self.view.topAnchor],
         [self.sidebar.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
         self.sidebarWidth,
-        [self.content.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor],
+        [self.content.leadingAnchor constraintEqualToAnchor:self.sidebar.trailingAnchor constant:3.0],
         [self.content.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.content.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
         [self.content.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
@@ -12596,12 +12676,10 @@ static CIContext *NCLRTransitionCIContext(void) {
     CGRect bounds = self.view.bounds;
     BOOL compactAccount = self.page == NCLRAccountPage && CGRectGetWidth(bounds) < 480;
     self.sidebar.hidden = compactAccount;
-    CGFloat width = 228.0;
-    if (CGRectGetWidth(bounds) < 700.0) {
-        width = 176.0;
-    } else if (CGRectGetWidth(bounds) < 900.0) {
-        width = 204.0;
-    }
+    // The rail follows the screen instead of three fixed widths: 148 pt on a
+    // small phone in landscape, up to 240 pt on an iPad Pro. The content column
+    // keeps the rest, so no page ever has to scroll sideways on a narrow phone.
+    CGFloat width = MIN(240.0, MAX(148.0, CGRectGetWidth(bounds) * 0.21));
     if (compactAccount) width = 0.0;
     if (self.sidebarWidth.constant != width) self.sidebarWidth.constant = width;
     if ([self.currentPageController isKindOfClass:NCLRAccountController.class]) {
