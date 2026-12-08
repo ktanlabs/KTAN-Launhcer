@@ -100,6 +100,8 @@ struct Finger {
     grabbed: bool,
     /// A hold already fired for this finger.
     held: bool,
+    /// Whether the base hold (mining/use) has been sent for an attack or use button.
+    base_hold: bool,
     /// The mapping a locking swipe holds until the finger lifts.
     locking: Option<&'static str>,
     /// Whether this press fired a double-click trigger instead of its action.
@@ -202,6 +204,7 @@ impl Runtime {
                 swiped: false,
                 grabbed: false,
                 held: false,
+                base_hold: false,
                 locking: None,
                 doubled: false,
             });
@@ -234,12 +237,16 @@ impl Runtime {
             swiped: false,
             grabbed: false,
             held: false,
+            base_hold: false,
             locking: None,
             doubled: repeated && double.is_some(),
         });
         self.held.push(at);
         if repeated && let Some(trigger) = double {
             effects.extend(Effect::of(&trigger.action, true));
+        } else if is_delayed_hold(&widget.action) {
+            // Attack/use: a tap only attacks/uses; holding starts mining/using
+            // after the hold-detect time, handled in tick().
         } else {
             effects.extend(Effect::of(&widget.action, true));
         }
@@ -345,16 +352,27 @@ impl Runtime {
             let Some(widget) = layout.widget(at) else {
                 continue;
             };
-            let Some(trigger) = widget
+            let mut fired = false;
+            if let Some(trigger) = widget
                 .triggers
                 .iter()
                 .find(|trigger| trigger.gesture == Gesture::Hold)
-            else {
-                continue;
-            };
-            if now_ms.saturating_sub(finger.started_ms) >= hold_ms {
+                && now_ms.saturating_sub(finger.started_ms) >= hold_ms
+            {
                 effects.extend(Effect::of(&trigger.action, true));
                 finger.held = true;
+                fired = true;
+            }
+            // Attack/use buttons: hold long enough to start mining/using.
+            if !fired
+                && !finger.base_hold
+                && is_delayed_hold(&widget.action)
+                && now_ms.saturating_sub(finger.started_ms) >= hold_ms
+            {
+                if let Action::Hold(mapping) = &widget.action {
+                    effects.push(Effect::Hold(mapping, true));
+                    finger.base_hold = true;
+                }
             }
         }
         effects
@@ -372,7 +390,18 @@ impl Runtime {
         if let Some(at) = finger.target
             && let Some(widget) = layout.widget(at)
         {
-            effects.extend(Effect::of(&widget.action, false));
+            match &widget.action {
+                Action::Hold(mapping)
+                    if *mapping == "key.attack" || *mapping == "key.use" =>
+                {
+                    if finger.base_hold {
+                        effects.push(Effect::Hold(mapping, false));
+                    } else if !finger.moved {
+                        effects.push(Effect::Click(mapping));
+                    }
+                }
+                _ => effects.extend(Effect::of(&widget.action, false)),
+            }
             if finger.doubled
                 && let Some(trigger) = widget
                     .triggers
@@ -403,7 +432,15 @@ impl Runtime {
             if let Some(at) = finger.target
                 && let Some(widget) = layout.widget(at)
             {
-                effects.extend(Effect::of(&widget.action, false));
+                match &widget.action {
+                    Action::Hold(mapping)
+                        if (*mapping == "key.attack" || *mapping == "key.use") && finger.base_hold =>
+                    {
+                        effects.push(Effect::Hold(mapping, false));
+                    }
+                    Action::Hold(_) => effects.extend(Effect::of(&widget.action, false)),
+                    _ => effects.extend(Effect::of(&widget.action, false)),
+                }
             }
             if let Some(mapping) = finger.locking {
                 effects.push(Effect::Hold(mapping, false));
@@ -425,6 +462,11 @@ impl Runtime {
 
 fn widget_double_ms(layout: &Layout) -> u32 {
     layout.options.double_click_ms
+}
+
+/// Attack/use buttons hold to mine/use; a tap only clicks.
+fn is_delayed_hold(action: &Action) -> bool {
+    matches!(action, Action::Hold(mapping) if *mapping == "key.attack" || *mapping == "key.use")
 }
 
 /// The unit direction of a slide, when it is clearly one way.
@@ -477,12 +519,18 @@ mod tests {
             0,
         );
         assert!(claimed);
-        assert_eq!(
-            effects,
-            vec![Effect::Click("key.attack"), Effect::Hold("key.attack", true)]
-        );
+        assert!(effects.is_empty());
         assert!(runtime.is_held((0, 0)));
-        runtime.touch(&layout, &all(&layout), 1, Phase::Up, [attack.cx, attack.cy], ASPECT, 10);
+        let (_, up_effects) = runtime.touch(
+            &layout,
+            &all(&layout),
+            1,
+            Phase::Up,
+            [attack.cx, attack.cy],
+            ASPECT,
+            10,
+        );
+        assert_eq!(up_effects, vec![Effect::Click("key.attack")]);
         assert!(!runtime.is_held((0, 0)));
     }
 

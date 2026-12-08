@@ -4188,7 +4188,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     self.scroll.translatesAutoresizingMaskIntoConstraints = NO;
     self.scroll.alwaysBounceVertical = YES;
     self.scroll.showsVerticalScrollIndicator = YES;
-    self.scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    self.scroll.indicatorStyle = UIScrollViewIndicatorStyleDefault;
     // A finger should start scrolling at once and a flick should carry further:
     // fast deceleration and no content-touch delay are what make a list feel
     // light on a phone instead of sticky.
@@ -5552,7 +5552,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.text = @"Loading registry...";
     self.statusLabel.font = NCLRPixelFont(12, UIFontWeightRegular);
-    self.statusLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    self.statusLabel.textColor = NCLRColor(0.7, 0.7, 0.7, 1.0);
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.statusLabel];
 
@@ -5685,7 +5685,7 @@ static NSString *NCLRSHA256OfFile(NSString *path);
         e.kind, e.author, e.size / 1024, e.summary];
     cell.detailTextLabel.numberOfLines = 3;
     cell.detailTextLabel.font = NCLRPixelFont(11, UIFontWeightRegular);
-    cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    cell.detailTextLabel.textColor = NCLRColor(0.7, 0.7, 0.7, 1.0);
     cell.backgroundColor = UIColor.clearColor;
 
     NSString *key = e.entryId ?: e.fileName;
@@ -6528,7 +6528,7 @@ static NSString *NCLRModrinthCount(long long value) {
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.text = NCLRL(@"正在加载 Modrinth…");
     self.statusLabel.font = NCLRPixelFont(12, UIFontWeightRegular);
-    self.statusLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    self.statusLabel.textColor = NCLRColor(0.7, 0.7, 0.7, 1.0);
     self.statusLabel.numberOfLines = 0;
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.statusLabel];
@@ -6709,7 +6709,7 @@ static NSString *NCLRModrinthCount(long long value) {
         entry.summary];
     cell.detailTextLabel.numberOfLines = 3;
     cell.detailTextLabel.font = NCLRPixelFont(11, UIFontWeightRegular);
-    cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.7 alpha:1];
+    cell.detailTextLabel.textColor = NCLRColor(0.7, 0.7, 0.7, 1.0);
     cell.backgroundColor = UIColor.clearColor;
     cell.accessibilityLabel = [NSString stringWithFormat:@"%@, %@, %@", entry.title, entry.summary,
         installed ? NCLRL(@"已安装") : NCLRL(@"未安装")];
@@ -8290,7 +8290,7 @@ static NSString *NCLRSignalDescription(int number) {
 
     self.statusLabel = [[UILabel alloc] init];
     self.statusLabel.font = NCLRPixelFont(11, UIFontWeightRegular);
-    self.statusLabel.textColor = [UIColor colorWithWhite:0.62 alpha:1];
+    self.statusLabel.textColor = NCLRColor(0.62, 0.62, 0.62, 1.0);
     self.statusLabel.numberOfLines = 0;
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
 
