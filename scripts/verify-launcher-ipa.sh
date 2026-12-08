@@ -27,7 +27,10 @@ APP="$(find "$UPLOAD/Payload" -maxdepth 1 -name '*.app' -type d -print -quit)"
 test -n "$APP"
 EXECUTABLE="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
 test -f "$EXECUTABLE"
-xcrun lipo -verify_arch "${ARCH:-arm64}" "$EXECUTABLE"
+# lipo(1): every input file must come BEFORE -verify_arch; the arch names
+# follow the flag. Swapping the two makes lipo read the binary path as an
+# architecture name ("unknown architecture specification flag").
+xcrun lipo "$EXECUTABLE" -verify_arch "${ARCH:-arm64}"
 xcrun otool -l "$EXECUTABLE" > "$UPLOAD/load-commands.txt"
 xcrun otool -L "$EXECUTABLE" > "$UPLOAD/libraries.txt"
 xcrun nm -m -U "$EXECUTABLE" > "$UPLOAD/symbols.txt"
@@ -98,7 +101,7 @@ if nclr_uses_swift_sidebar "$SOURCE"; then
     done < "$UPLOAD/swift-libraries.txt"
     for library in "$APP/Frameworks/"*.dylib; do
         [ -f "$library" ] || continue
-        xcrun lipo -verify_arch "${ARCH:-arm64}" "$library"
+        xcrun lipo "$library" -verify_arch "${ARCH:-arm64}"
         codesign --verify --strict "$library"
     done
     printf 'SwiftUI sidebar and Swift runtime check passed\n'
