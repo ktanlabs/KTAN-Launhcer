@@ -26,6 +26,6 @@ jobs:
         run: |
           set -euxo pipefail
           cd dist
-          unzip -o KtanLauncher-unsigned.zip
+          ls -l
           cp KtanLauncher-unsigned.ipa KtanLauncher-unsigned-1.9.0.ipa
           gh release upload -R ktanlabs/KTAN-Launhcer 1.9.0 KtanLauncher-unsigned-1.9.0.ipa --clobber
