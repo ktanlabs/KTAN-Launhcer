@@ -802,8 +802,9 @@ impl Hooks for TouchController {
         }
         {
             let mut inner = self.lock();
-            inner.press = Some(mouse);
+            inner.press = None;
             inner.pointer_down = true;
+            inner.screen.begin_press(point);
         }
         event.cancelled = true;
         Flow::Continue
@@ -812,7 +813,7 @@ impl Hooks for TouchController {
     fn screen_mouse_button_released_pre(
         &self,
         host: &dyn ClientHost,
-        event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
+        _event: &mut ScreenMouseButtonReleasedPreEvent<'_>,
     ) -> Flow {
         if host.mod_screen() != Some(ID) {
             return Flow::Continue;
@@ -821,7 +822,10 @@ impl Hooks for TouchController {
             let mut inner = self.lock();
             inner.screen.end_drag();
             inner.pointer_down = false;
-            inner.press = None;
+            let (width, height) = (inner.gui_size[0].max(1.0), inner.gui_size[1].max(1.0));
+            let cursor = host.cursor();
+            let at = [cursor[0] / width, cursor[1] / height];
+            inner.press = inner.screen.end_press(at);
         }
         event.cancelled = true;
         Flow::Continue
@@ -840,7 +844,11 @@ impl Hooks for TouchController {
             (inner.gui_size[0].max(1.0), inner.gui_size[1].max(1.0))
         };
         let delta = [event.delta[0] / width, event.delta[1] / height];
-        let commands = self.lock().screen.drag(delta);
+        let commands = {
+            let mut inner = self.lock();
+            inner.screen.note_drag(delta);
+            inner.screen.drag(delta)
+        };
         if commands.is_empty() {
             return Flow::Continue;
         }

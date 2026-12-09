@@ -4109,3 +4109,78 @@ index b1ef89e..c2dbf14 100644
      let entries = value
          .get("fluid_state_definitions")
          .ok_or_else(|| {
+
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -1212,6 +1212,8 @@
+     #[cfg(target_os = "ios")]
+     ios_hardware_mouse: bool,
+     menu_escape_touch: Option<u64>,
++    /// A menu key held down by a finger (Shift or Ctrl), released on lift.
++    menu_hold_label: Option<String>,
+     /// The iOS menu finger whose synthetic mouse press still needs its release.
+     menu_mouse_touch: Option<u64>,
+     frames: u64,
+@@ -10904,6 +10906,7 @@
+             #[cfg(target_os = "ios")]
+             ios_hardware_mouse: false,
+             menu_escape_touch: None,
++            menu_hold_label: None,
+             menu_mouse_touch: None,
+             frames: 0,
+             glint_frame: Default::default(),
+--- a/crates/horizon-client/src/game/interface/pointer_capture.rs
++++ b/crates/horizon-client/src/game/interface/pointer_capture.rs
+@@ -348,6 +348,33 @@
+         let _ = self.apply_touch_key_events();
+     }
+ 
++    /// A menu key that stays down while the finger is on it. Shift and Ctrl
++    /// are modifiers: a tap would release them before the item click lands.
++    pub(super) fn menu_label_down(&mut self, label: &str) {
++        let (modifier, key) = match label {
++            "Shift" => (winit::keyboard::ModifiersState::SHIFT, KeyCode::ShiftLeft),
++            "Ctrl" => (winit::keyboard::ModifiersState::CONTROL, KeyCode::ControlLeft),
++            _ => return,
++        };
++        self.touchpad_modifiers.insert(modifier);
++        self.touchpad_modifier_keys.insert(key);
++        self.menu_hold_label = Some(label.to_owned());
++    }
++
++    /// Lifts the menu key held by [`Self::menu_label_down`].
++    pub(super) fn menu_label_up(&mut self) {
++        let Some(label) = self.menu_hold_label.take() else {
++            return;
++        };
++        let (modifier, key) = match label.as_str() {
++            "Shift" => (winit::keyboard::ModifiersState::SHIFT, KeyCode::ShiftLeft),
++            "Ctrl" => (winit::keyboard::ModifiersState::CONTROL, KeyCode::ControlLeft),
++            _ => return,
++        };
++        self.touchpad_modifiers.remove(modifier);
++        self.touchpad_modifier_keys.remove(&key);
++    }
++
+     pub(super) fn apply_touch_attack(&mut self, held: bool, clicked: bool) {
+         let was_held = std::mem::replace(&mut self.touch_attack_down, held);
+         use horizon_client_input::held::Source;
+--- a/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -616,6 +616,7 @@
+                 }
+                 if game.host.menu_escape_touch == Some(touch.id as u64) {
+                     if matches!(touch.phase, winit::event::TouchPhase::Ended | winit::event::TouchPhase::Cancelled) {
++                        game.host.menu_label_up();
+                         game.host.menu_escape_touch = None;
+                     }
+                     if touch.phase != winit::event::TouchPhase::Started {
+@@ -749,6 +750,8 @@
+                                         },
+                                     );
+                                 }
++                            } else if matches!(label.as_str(), "Shift" | "Ctrl") {
++                                game.host.menu_label_down(&label);
+                             } else {
+                                 game.host.deliver_menu_label(&label);
+                             }

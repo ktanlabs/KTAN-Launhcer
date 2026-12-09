@@ -240,6 +240,7 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *NCLRTranslationTable(voi
         @"显示名称" : @[@"Display name", @"Görünen ad"],
         @"显示或隐藏网格" : @[@"Show or hide the grid", @"Izgarayı göster veya gizle"],
         @"暂停" : @[@"Pause", @"Duraklat"],
+        @"游戏菜单" : @[@"Game menu", @"Oyun menüsü"],
         @"暂停菜单" : @[@"Pause menu", @"Duraklatma menüsü"],
         @"暂时无法刷新版本信息，使用已校验的缓存…" : @[@"Could not refresh version data right now; using the verified cache…", @"Sürüm bilgisi şu anda yenilenemiyor; doğrulanmış önbellek kullanılıyor…"],
         @"更多布局操作" : @[@"More layout actions", @"Diğer düzen işlemleri"],

@@ -1226,8 +1226,11 @@ static void NCLRNotePointerAtPixel(CGPoint pixel);
     (void)interaction;
     (void)region;
     if (!NCLRSystemPointerHidden) return nil;
-    // Let iPadOS move the small pointer itself. Hiding its pointer and drawing
-    // a separate UIView left a frozen dot whenever hover reports paused.
+    // Hide the system pointer itself. The launcher draws the visible dot, so a
+    // stale system pointer cannot stay on screen beside it.
+    if (@available(iOS 15.0, *)) {
+        return [UIPointerStyle hiddenPointerStyle];
+    }
     UIPointerShape *dot = [UIPointerShape shapeWithRoundedRect:CGRectMake(-3, -3, 6, 6)
                                                   cornerRadius:3];
     return [UIPointerStyle styleWithShape:dot constrainedAxes:UIAxisNeither];
@@ -1542,7 +1545,8 @@ static BOOL NCLRNeedsTouchBridge(void) {
     // lock), and the system swallows the release with it; GameController gives
     // us no second edge. Poll the buttons so a lost release cannot leave the
     // game attacking forever; real edges still arrive first and are deduped.
-    self.buttonWatch = [NSTimer timerWithTimeInterval:0.1
+    // 0.2 s is fast enough to recover a lost release, and halves the timer work.
+    self.buttonWatch = [NSTimer timerWithTimeInterval:0.2
                                                target:self
                                              selector:@selector(buttonWatchTick:)
                                              userInfo:nil
@@ -2062,7 +2066,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
     UIView *view = [self pointerTargetView];
     // Some devices deliver clicks before either absolute hover or relative
     // motion. Keep the system pointer until our own dot has a real position.
-    NCLRSystemPointerHidden = self.mouse != nil && self.pointerTracked;
+    // A connected mouse means the system pointer must go: the launcher's dot
+    // is the only pointer, and it appears as soon as the first report lands.
+    NCLRSystemPointerHidden = self.mouse != nil;
     // iPad has the pointer APIs by default. On iPhone they are off unless the
     // tester drops pointer-api-on-iphone.txt: enabling them feeds the engine's
     // own cursor dot with the mouse's absolute position (so the dot follows the
@@ -2109,7 +2115,7 @@ static BOOL NCLRNeedsTouchBridge(void) {
             self.pointerDot.center = CGPointMake(CGRectGetMidX(window.bounds), CGRectGetMidY(window.bounds));
         }
     }
-    self.pointerDot.hidden = NCLRHidePointerDot || !NCLRSystemPointerHidden || self.lockDesired || pointerAPI;
+    self.pointerDot.hidden = NCLRHidePointerDot || !NCLRSystemPointerHidden || self.lockDesired;
     [window bringSubviewToFront:self.pointerDot];
     if (!pointerAPI) return;
     if (self.pointerHiding && self.pointerHidingView == (view.window ?: view)) {
@@ -2131,6 +2137,9 @@ static BOOL NCLRNeedsTouchBridge(void) {
     self.pointerHidingView = view.window ?: view;
     self.pointerHidden = NCLRSystemPointerHidden;
     [self.pointerHidingView addInteraction:self.pointerHiding];
+    // Ask for the new style now: a pointer already inside the window does not
+    // move, so without this the system arrow can stay until the next hover.
+    [self.pointerHiding invalidate];
 }
 
 /// The hover recognizer is attached once per view and survives the pointer
@@ -2626,6 +2635,7 @@ static NSString *const NCLRInventoryEscape = @"inventoryEscape";
 static NSString *const NCLRPauseEscape = @"pauseEscape";
 static NSString *const NCLRInventoryKeyboard = @"inventoryKeyboard";
 static NSString *const NCLRPauseKeyboard = @"pauseKeyboard";
+static NSString *const NCLRInventoryShift = @"menu.inventory.shift";
 
 static BOOL NCLRIsMenuKey(NSString *key) {
     return [key isEqualToString:NCLRInventoryEscape] || [key isEqualToString:NCLRPauseEscape] ||
@@ -2675,6 +2685,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
 - (NSString *)labelForCanvasKey:(NSString *)key;
 - (BOOL)isMenuCanvasKey:(NSString *)key;
 - (void)resetLayout;
+- (void)ensureInventoryKeys;
 @end
 
 @implementation NCLRKeymap
@@ -2707,6 +2718,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
         @"inventory" : @"E",
         @"chat" : @"T",
         @"pause" : @"Esc",
+        @"gameMenu" : @"Esc",
         @"settings" : @"F1",
         @"debug" : @"F3",
         @"perspective" : @"F5",
@@ -2752,6 +2764,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
         @"inventory" : @{ @"x" : @0.76, @"y" : @0.12, @"size" : @0.065 },
         @"chat" : @{ @"x" : @0.84, @"y" : @0.12, @"size" : @0.065 },
         @"pause" : @{ @"x" : @0.92, @"y" : @0.12, @"size" : @0.065 },
+        @"gameMenu" : @{ @"x" : @0.92, @"y" : @0.20, @"size" : @0.065 },
         @"settings" : @{ @"x" : @0.68, @"y" : @0.12, @"size" : @0.060 },
         @"debug" : @{ @"x" : @0.60, @"y" : @0.12, @"size" : @0.055 },
         @"perspective" : @{ @"x" : @0.52, @"y" : @0.12, @"size" : @0.055 },
@@ -2873,12 +2886,9 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
             if ([key isKindOfClass:[NSString class]]) [self.hiddenKeys addObject:key];
         }
     }
-    // The inventory screen brings up the keyboard by itself; a separate
-    // keyboard button there only covered the item grid, so it is gone from
-    // every layout, including configs written by older builds.
-    [self.bindings removeObjectForKey:NCLRInventoryKeyboard];
-    [self.positions removeObjectForKey:NCLRInventoryKeyboard];
-    [self.deletedKeys addObject:NCLRInventoryKeyboard];
+    // The inventory lets the player search its items: keep the keyboard
+    // button there, even for configs written by builds that removed it.
+    [self ensureInventoryKeys];
     // The system-keyboard control is now a persistent, editable overlay.
     [self.hiddenKeys removeObject:@"keyboard"];
     [self.deletedKeys removeObject:@"keyboard"];
@@ -2895,6 +2905,20 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
     if (self.positions[@"move"] == nil) {
         self.positions[@"move"] = @{ @"x" : @0.16, @"y" : @0.78, @"size" : @0.30 };
     }
+    // The game's own pause and options screens are reached with Esc. A
+    // separate button makes that reachable without the mod's settings screen.
+    if (self.bindings[@"gameMenu"] == nil) {
+        self.bindings[@"gameMenu"] = @"Esc";
+    }
+    if (self.positions[@"gameMenu"] == nil) {
+        self.positions[@"gameMenu"] = @{ @"x" : @0.92, @"y" : @0.20,
+                                          @"size" : @0.065 };
+    }
+    if ([self.deletedKeys containsObject:@"gameMenu"]) {
+        [self.deletedKeys removeObject:@"gameMenu"];
+    }
+    // Write the migrations once so the engine sees the new keys.
+    [self save];
 }
 
 - (void)addKey:(NSString *)key label:(NSString *)label {
@@ -2972,6 +2996,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
         @"inventory" : @{ @"x" : @0.76, @"y" : @0.12, @"size" : @0.065 },
         @"chat" : @{ @"x" : @0.84, @"y" : @0.12, @"size" : @0.065 },
         @"pause" : @{ @"x" : @0.92, @"y" : @0.12, @"size" : @0.065 },
+        @"gameMenu" : @{ @"x" : @0.92, @"y" : @0.20, @"size" : @0.065 },
         @"settings" : @{ @"x" : @0.68, @"y" : @0.12, @"size" : @0.060 },
         @"debug" : @{ @"x" : @0.60, @"y" : @0.12, @"size" : @0.055 },
         @"perspective" : @{ @"x" : @0.52, @"y" : @0.12, @"size" : @0.055 },
@@ -2982,8 +3007,33 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
     } mutableCopy];
     [self.hiddenKeys setSet:[NSSet setWithArray:@[@"settings", @"debug", @"perspective", @"offhand", @"shield"]]];
     [self.swipeThroughKeys removeAllObjects];
-    [self.positions removeObjectForKey:NCLRInventoryKeyboard];
-    [self.deletedKeys addObject:NCLRInventoryKeyboard];
+    [self ensureInventoryKeys];
+}
+
+/// The inventory always offers a keyboard to search items, and a Shift key
+/// so a stack can be moved with a tap. Older layouts did not have either.
+- (void)ensureInventoryKeys {
+    if (self.bindings[NCLRInventoryKeyboard] == nil) {
+        self.bindings[NCLRInventoryKeyboard] = @"键盘";
+    }
+    if (self.positions[NCLRInventoryKeyboard] == nil) {
+        self.positions[NCLRInventoryKeyboard] = @{@"x": @0.18, @"y": @0.066,
+                                                  @"size": @0.092};
+    }
+    [self.deletedKeys removeObject:NCLRInventoryKeyboard];
+    BOOL hasShift = NO;
+    for (NSDictionary *item in self.menuKeys) {
+        if ([item[@"id"] isEqual:NCLRInventoryShift]) { hasShift = YES; break; }
+    }
+    if (!hasShift && ![self.deletedKeys containsObject:NCLRInventoryShift]) {
+        [self.menuKeys addObject:[@{@"id": NCLRInventoryShift,
+                                    @"screen": @"inventory",
+                                    @"label": @"Shift"} mutableCopy]];
+    }
+    if (self.positions[NCLRInventoryShift] == nil) {
+        self.positions[NCLRInventoryShift] = @{@"x": @0.30, @"y": @0.066,
+                                               @"size": @0.092};
+    }
 }
 
 - (BOOL)isHidden:(NSString *)key {
@@ -3002,7 +3052,10 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
 - (void)applyPreset:(NSString *)preset {
     NSDictionary *inventoryEscape = self.positions[NCLRInventoryEscape];
     NSDictionary *pauseEscape = self.positions[NCLRPauseEscape];
+    NSDictionary *inventoryKeyboard = self.positions[NCLRInventoryKeyboard];
+    NSDictionary *inventoryShift = self.positions[NCLRInventoryShift];
     NSDictionary *pauseKeyboard = self.positions[NCLRPauseKeyboard];
+    NSDictionary *gameMenu = self.positions[@"gameMenu"];
     if ([preset isEqualToString:@"classic"]) {
         self.positions = [@{
             @"forward" : @{ @"x" : @0.13, @"y" : @0.76, @"size" : @0.16 },
@@ -3017,6 +3070,7 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
             @"inventory" : @{ @"x" : @0.72, @"y" : @0.95, @"size" : @0.08 },
             @"chat" : @{ @"x" : @0.84, @"y" : @0.12, @"size" : @0.065 },
             @"pause" : @{ @"x" : @0.92, @"y" : @0.12, @"size" : @0.065 },
+            @"gameMenu" : @{ @"x" : @0.92, @"y" : @0.20, @"size" : @0.065 },
             @"settings" : @{ @"x" : @0.68, @"y" : @0.12, @"size" : @0.060 },
             @"debug" : @{ @"x" : @0.60, @"y" : @0.12, @"size" : @0.055 },
             @"perspective" : @{ @"x" : @0.52, @"y" : @0.12, @"size" : @0.055 },
@@ -3034,11 +3088,11 @@ static CGFloat NCLRKeyWidthForPosition(NSDictionary *position, NSString *key) {
     }
     if (inventoryEscape) self.positions[NCLRInventoryEscape] = inventoryEscape;
     if (pauseEscape) self.positions[NCLRPauseEscape] = pauseEscape;
-    // No preset carries an inventory keyboard button: the inventory opens the
-    // keyboard on its own.
-    [self.positions removeObjectForKey:NCLRInventoryKeyboard];
-    [self.deletedKeys addObject:NCLRInventoryKeyboard];
+    if (inventoryKeyboard) self.positions[NCLRInventoryKeyboard] = inventoryKeyboard;
+    if (inventoryShift) self.positions[NCLRInventoryShift] = inventoryShift;
     if (pauseKeyboard) self.positions[NCLRPauseKeyboard] = pauseKeyboard;
+    if (gameMenu) self.positions[@"gameMenu"] = gameMenu;
+    [self ensureInventoryKeys];
 }
 
 - (void)save {
@@ -4192,7 +4246,9 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     // A finger should start scrolling at once and a flick should carry further:
     // fast deceleration and no content-touch delay are what make a list feel
     // light on a phone instead of sticky.
-    self.scroll.delaysContentTouches = NO;
+    // Let the scroll claim a drag before a row acts on it. This keeps a
+    // finger that starts on a button and then scrolls from opening the row.
+    self.scroll.delaysContentTouches = YES;
     self.scroll.canCancelContentTouches = YES;
     self.scroll.decelerationRate = UIScrollViewDecelerationRateFast;
     self.scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
@@ -4223,7 +4279,7 @@ typedef void (^NCLRAuthCompletion)(NSString *token, NSString *name, NSString *er
     // A readable column instead of one paragraph stretched across an iPad:
     // below 780 points the pages keep their saved insets, above it the column
     // stays centred and stops growing.
-    CGFloat column = MIN(MAX(width - pad * 2.0, 0.0), 780.0);
+    CGFloat column = MIN(MAX(width - pad * 2.0, 0.0), 1120.0);
     CGFloat side = MAX(pad, (width - column) / 2.0);
     self.stackLeading.constant = side;
     self.stackTrailing.constant = -side;
@@ -9829,7 +9885,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = NCLRColor(0.02, 0.02, 0.02, 1.0);
-    self.scroll.delaysContentTouches = NO;
+    self.scroll.delaysContentTouches = YES;
     self.scroll.canCancelContentTouches = YES;
     self.keyButtons = [NSMutableArray array];
     self.visibilitySwitches = [NSMutableDictionary dictionary];
@@ -10806,7 +10862,7 @@ static NSString *NCLRControlProfileIndexPath(void) {
 
 - (NSArray<NSString *> *)controlKeys {
     return @[@"move", @"jump", @"sneak", @"sprint", @"attack",
-             @"use", @"inventory", @"chat", @"pause", @"settings",
+             @"use", @"inventory", @"chat", @"pause", @"gameMenu", @"settings",
              @"debug", @"perspective", @"offhand", @"shield", @"keyboard"];
 }
 
@@ -10952,10 +11008,10 @@ static NSString *NCLRControlProfileIndexPath(void) {
 }
 - (void)editKey:(UIButton *)sender {
     NSArray<NSString *> *keys = @[@"move", @"jump", @"sneak", @"sprint", @"attack",
-                                  @"use", @"inventory", @"chat", @"pause", @"settings",
+                                  @"use", @"inventory", @"chat", @"pause", @"gameMenu", @"settings",
                                   @"debug", @"perspective", @"offhand", @"shield", @"keyboard"];
     NSArray<NSString *> *names = @[NCLRL(@"移动摇杆"), NCLRL(@"跳跃"), NCLRL(@"潜行"), NCLRL(@"冲刺"), NCLRL(@"攻击"),
-                                   NCLRL(@"使用"), NCLRL(@"背包"), NCLRL(@"聊天"), NCLRL(@"暂停"), NCLRL(@"触控设置"),
+                                   NCLRL(@"使用"), NCLRL(@"背包"), NCLRL(@"聊天"), NCLRL(@"暂停"), NCLRL(@"游戏菜单"), NCLRL(@"触控设置"),
                                    NCLRL(@"调试"), NCLRL(@"视角"), NCLRL(@"副手"), NCLRL(@"盾牌"), NCLRL(@"系统键盘")];
     if (sender.tag < 0 || sender.tag >= (NSInteger)keys.count) {
         return;
@@ -12684,7 +12740,7 @@ static CIContext *NCLRTransitionCIContext(void) {
     // The rail follows the screen instead of three fixed widths: 176 pt is the
     // smallest width where a label fits on one line, up to 260 pt on an iPad
     // Pro. The content column keeps the rest, so no page scrolls sideways.
-    CGFloat width = MIN(260.0, MAX(176.0, CGRectGetWidth(bounds) * 0.22));
+    CGFloat width = MIN(248.0, MAX(164.0, CGRectGetWidth(bounds) * 0.235));
     if (compactAccount) width = 0.0;
     if (self.sidebarWidth.constant != width) self.sidebarWidth.constant = width;
     if ([self.currentPageController isKindOfClass:NCLRAccountController.class]) {

@@ -103,6 +103,9 @@ pub struct Screen {
     /// Where the last frame put each widget, for dragging: surface fractions.
     pub placed: Vec<((usize, usize), [f32; 4])>,
     pub card: [f32; 4],
+    /// Where the finger went down, and how far it has moved since.
+    press_origin: Option<[f32; 2]>,
+    press_distance: f32,
 }
 
 impl Screen {
@@ -111,6 +114,30 @@ impl Screen {
         self.message.clear();
         self.field = None;
         self.dragging = None;
+        self.press_origin = None;
+        self.press_distance = 0.0;
+    }
+
+    /// A finger went down: a button acts on the lift, not on the press, so a
+    /// drag that starts on a button does not open it.
+    pub fn begin_press(&mut self, at: [f32; 2]) {
+        self.press_origin = Some(at);
+        self.press_distance = 0.0;
+    }
+
+    /// A finger moved while down. A short wobble still counts as a tap.
+    pub fn note_drag(&mut self, delta: [f32; 2]) {
+        if self.press_origin.is_some() {
+            self.press_distance += delta[0].hypot(delta[1]);
+        }
+    }
+
+    /// The finger lifted: a click only when it did not drag.
+    pub fn end_press(&mut self, at: [f32; 2]) -> Option<[f32; 2]> {
+        let origin = self.press_origin.take();
+        let moved = self.press_distance > 0.012;
+        self.press_distance = 0.0;
+        if origin.is_some() && !moved { Some(at) } else { None }
     }
 
     /// The field being typed into, if one is.

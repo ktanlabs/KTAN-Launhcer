@@ -432,14 +432,14 @@ impl Runtime {
             if let Some(at) = finger.target
                 && let Some(widget) = layout.widget(at)
             {
-                match &widget.action {
-                    Action::Hold(mapping)
-                        if (*mapping == "key.attack" || *mapping == "key.use") && finger.base_hold =>
-                    {
+                if let Action::Hold(mapping) = &widget.action
+                    && (*mapping == "key.attack" || *mapping == "key.use")
+                {
+                    if finger.base_hold {
                         effects.push(Effect::Hold(mapping, false));
                     }
-                    Action::Hold(_) => effects.extend(Effect::of(&widget.action, false)),
-                    _ => effects.extend(Effect::of(&widget.action, false)),
+                } else {
+                    effects.extend(Effect::of(&widget.action, false));
                 }
             }
             if let Some(mapping) = finger.locking {
