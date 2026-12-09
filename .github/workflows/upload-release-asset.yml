@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   upload:
-    if: startsWith(github.event.head_commit.message, 'ci: upload 1.9.0 release asset')
+    if: contains(github.event.head_commit.message, 'upload 1.9.0 release asset')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
