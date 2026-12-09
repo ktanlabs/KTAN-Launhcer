@@ -110,6 +110,7 @@ touch_patches=(
     ios-touch-walk-persist
     ios-inventory-close
     touch-gestures-ime
+    touchpad-menu-hold
 )
 removed_touch_patches=()
 restore_touch_overlay() {
