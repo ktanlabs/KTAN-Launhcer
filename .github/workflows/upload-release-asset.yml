@@ -28,4 +28,4 @@ jobs:
           cd dist
           unzip -o KtanLauncher-unsigned.zip
           cp KtanLauncher-unsigned.ipa KtanLauncher-unsigned-1.9.0.ipa
-          gh release upload 1.9.0 KtanLauncher-unsigned-1.9.0.ipa --clobber
+          gh release upload -R ktanlabs/KTAN-Launhcer 1.9.0 KtanLauncher-unsigned-1.9.0.ipa --clobber
